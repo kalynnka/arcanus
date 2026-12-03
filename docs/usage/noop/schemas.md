@@ -189,9 +189,7 @@ def create_author(body: Annotated[BaseModel, Create(Author)]) -> Author:
 
 
 @app.patch("/authors/{author_id}")
-def update_author(
-    author_id: int, body: Annotated[BaseModel, Update(Author)]
-) -> Author:
+def update_author(author_id: int, body: Annotated[BaseModel, Update(Author)]) -> Author:
     with Session(engine) as session:
         author = session.get_one(Author, author_id)
         author.absorb(body)  # applies only the fields the client sent
