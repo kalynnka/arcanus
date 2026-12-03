@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/kalynnka/arcanus/compare/v0.1.5...v0.1.6) (2026-12-03)
+
+
+### Bug Fixes
+
+* allow generated models in type annotations ([#74](https://github.com/kalynnka/arcanus/issues/74)) ([cb5f3fd](https://github.com/kalynnka/arcanus/commit/cb5f3fde01bc219ba2a66f6d9a0b7478af91a333))
+
 ## [0.1.5](https://github.com/kalynnka/arcanus/compare/v0.1.4...v0.1.5) (2026-11-13)
 
 
