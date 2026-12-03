@@ -232,13 +232,8 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
         __transmuter_persistent_fields__: ClassVar[dict[str, FieldInfo]]
         model_associations: ClassVar[dict[str, FieldInfo]]
         model_identities: ClassVar[dict[str, FieldInfo]]
-
-        # Generated models are usable as both annotations and constructors.
-        class Create(BaseModel):
-            __init__ = BaseModel.__init__
-
-        class Update(BaseModel):
-            __init__ = BaseModel.__init__
+        Create: ClassVar[type[BaseModel]]
+        Update: ClassVar[type[BaseModel]]
 
         @classmethod
         def model_validate(
@@ -749,86 +744,83 @@ class TransmuterMetaclass(TransmuterTypingMetaclass, ModelMetaclass):
     ) -> BidirectonDict[type[Transmuter], type[TransmuterProxied]]:
         return self.__transmuter_materia__.formulars
 
-    # Static callers use the nested model declarations on Transmuter.
-    if not TYPE_CHECKING:
-
-        @property
-        def Create(self) -> type[BaseModel]:
-            if self.__transmuter_create_model__:
-                return self.__transmuter_create_model__
-
-            if self.__transmuter_is_dataclass__:
-                cfg = getattr(self, "__pydantic_config__", None)
-                config = ConfigDict(**cfg) if cfg else ConfigDict()
-            else:
-                config = self.model_config.copy()
-
-            field_definitions = {}
-            # TODO: include nested associations
-            # Drop server-assigned identities; natural/composite keys declared
-            # Identity(server_side=False) stay so the client supplies them.
-            server_side_ids = {
-                name
-                for name, info in self.model_identities.items()
-                if (marker := identity_marker(info)) is not None and marker.server_side
-            }
-            for field_name in (
-                self.__pydantic_fields__.keys()
-                - server_side_ids
-                - set(self.model_associations.keys())
-            ):
-                info = shallow_copy(self.__pydantic_fields__[field_name])
-                # `exclude` only masks the read/response side; the create body still
-                # accepts the value and must carry it through shell()'s model_dump().
-                info.exclude = None
-                field_definitions[field_name] = (info.annotation, info)
-
-            self.__transmuter_create_model__ = create_model(
-                f"{self.__name__}Create",
-                __config__=config,
-                __module__=self.__module__,
-                **field_definitions,
-            )
-
+    @property
+    def Create(self) -> type[BaseModel]:
+        if self.__transmuter_create_model__:
             return self.__transmuter_create_model__
 
-        @property
-        def Update(self) -> type[BaseModel]:
-            if self.__transmuter_update_model__:
-                return self.__transmuter_update_model__
+        if self.__transmuter_is_dataclass__:
+            cfg = getattr(self, "__pydantic_config__", None)
+            config = ConfigDict(**cfg) if cfg else ConfigDict()
+        else:
+            config = self.model_config.copy()
 
-            if self.__transmuter_is_dataclass__:
-                cfg = getattr(self, "__pydantic_config__", None)
-                config = ConfigDict(**cfg) if cfg else ConfigDict()
-            else:
-                config = self.model_config.copy()
+        field_definitions = {}
+        # TODO: include nested associations
+        # Drop server-assigned identities; natural/composite keys declared
+        # Identity(server_side=False) stay so the client supplies them.
+        server_side_ids = {
+            name
+            for name, info in self.model_identities.items()
+            if (marker := identity_marker(info)) is not None and marker.server_side
+        }
+        for field_name in (
+            self.__pydantic_fields__.keys()
+            - server_side_ids
+            - set(self.model_associations.keys())
+        ):
+            info = shallow_copy(self.__pydantic_fields__[field_name])
+            # `exclude` only masks the read/response side; the create body still
+            # accepts the value and must carry it through shell()'s model_dump().
+            info.exclude = None
+            field_definitions[field_name] = (info.annotation, info)
 
-            field_definitions = {}
-            # TODO: include nested associations
-            for field_name in set(
-                self.__pydantic_fields__.keys() - set(self.model_associations.keys())
-            ):
-                info = self.__pydantic_fields__[field_name]
-                if not info.frozen:
-                    info = shallow_copy(info)
-                    info.default = None
-                    info.default_factory = None
-                    # See .Create: masking is read-side only; keep the value writable
-                    # so absorb()'s model_dump(exclude_unset=True) carries it through.
-                    info.exclude = None
-                    # Metadata constrains the value type, not the nullable wrapper.
-                    # Optional[...] also handles forward-ref/str annotations.
-                    annotation = Optional[info.rebuild_annotation()]  # noqa: UP045
-                    info.metadata = []
-                    field_definitions[field_name] = (annotation, info)
+        self.__transmuter_create_model__ = create_model(
+            f"{self.__name__}Create",
+            __config__=config,
+            __module__=self.__module__,
+            **field_definitions,
+        )
 
-            self.__transmuter_update_model__ = create_model(
-                f"{self.__name__}Update",
-                __config__=config,
-                __module__=self.__module__,
-                **field_definitions,
-            )
+        return self.__transmuter_create_model__
+
+    @property
+    def Update(self) -> type[BaseModel]:
+        if self.__transmuter_update_model__:
             return self.__transmuter_update_model__
+
+        if self.__transmuter_is_dataclass__:
+            cfg = getattr(self, "__pydantic_config__", None)
+            config = ConfigDict(**cfg) if cfg else ConfigDict()
+        else:
+            config = self.model_config.copy()
+
+        field_definitions = {}
+        # TODO: include nested associations
+        for field_name in set(
+            self.__pydantic_fields__.keys() - set(self.model_associations.keys())
+        ):
+            info = self.__pydantic_fields__[field_name]
+            if not info.frozen:
+                info = shallow_copy(info)
+                info.default = None
+                info.default_factory = None
+                # See .Create: masking is read-side only; keep the value writable
+                # so absorb()'s model_dump(exclude_unset=True) carries it through.
+                info.exclude = None
+                # Metadata constrains the value type, not the nullable wrapper.
+                # Optional[...] also handles forward-ref/str annotations.
+                annotation = Optional[info.rebuild_annotation()]  # noqa: UP045
+                info.metadata = []
+                field_definitions[field_name] = (annotation, info)
+
+        self.__transmuter_update_model__ = create_model(
+            f"{self.__name__}Update",
+            __config__=config,
+            __module__=self.__module__,
+            **field_definitions,
+        )
+        return self.__transmuter_update_model__
 
 
 class BaseTransmuter(Transmuter, BaseModel, metaclass=TransmuterMetaclass):
