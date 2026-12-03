@@ -16,9 +16,12 @@ pagination returning [`Page`](querying.md#cursor-pagination).
 Yield an arcanus `Session` per request. Everything below depends on it.
 
 ```python
+from typing import Annotated
+
 from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel
 from sqlalchemy import create_engine, func, select
-from arcanus import Criteria, Cursor, Page
+from arcanus import Create, Criteria, Cursor, Page, Update
 from arcanus.materia.sqlalchemy import Session
 
 engine = create_engine("postgresql+psycopg://localhost/app")
@@ -32,15 +35,19 @@ def get_session():
 
 ## CRUD with partial schemas
 
-`Author.Create` excludes identity fields; `Author.Update` makes every non-frozen field optional.
+`Author.Create` excludes server-generated identity fields; `Author.Update` makes every non-frozen field optional.
 `shell()` turns a validated `Create` into a transmuter; `absorb()` applies an `Update` in place. The
 **response model is the transmuter itself** (`response_model=Author`), so one class drives the create
 body, the update body, and the response.
 
+Use `Annotated[BaseModel, Create(Author)]` and `Annotated[BaseModel, Update(Author)]`
+for request parameters. These expose the `BaseModel` interface to type checkers and
+the generated schema to FastAPI; see [typing limits](../noop/schemas.md#type-checked-request-annotations).
+
 ```python
 @app.post("/authors", response_model=Author, status_code=201)
 def create_author(
-    body: Author.Create, session: Session = Depends(get_session)
+    body: Annotated[BaseModel, Create(Author)], session: Session = Depends(get_session)
 ) -> Author:
     author = Author.shell(body)  # body already validated by FastAPI/Pydantic
     session.add(author)
@@ -59,7 +66,9 @@ def get_author(author_id: int, session: Session = Depends(get_session)) -> Autho
 
 @app.patch("/authors/{author_id}", response_model=Author)
 def update_author(
-    author_id: int, body: Author.Update, session: Session = Depends(get_session)
+    author_id: int,
+    body: Annotated[BaseModel, Update(Author)],
+    session: Session = Depends(get_session),
 ) -> Author:
     author = session.get(Author, author_id)
     if author is None:
