@@ -81,7 +81,7 @@ jobs:
       - name: Install dependencies
         run: uv sync --dev --all-extras
 
-      - name: Check generated input annotations
+      - name: Type-check input annotation contracts.
         run: |
           uv run --no-sync pyright tests/test_input_annotations.py
           uvx ty==1.0.0 check --python .venv/bin/python tests/test_input_annotations.py
