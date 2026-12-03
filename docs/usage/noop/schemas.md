@@ -128,6 +128,20 @@ account.model_dump()  # {'id': None, 'username': 'neo'} — no password
 response side hides it. Combine with `frozen=True` for a write-once secret (set at create, never
 updated, never returned).
 
+## Type-checked request annotations
+
+Use `Annotated[BaseModel, Create(Author)]` and `Annotated[BaseModel, Update(Author)]`
+for request annotations validated by Pydantic. Import `Create` and `Update` from
+`arcanus`, `Annotated` from `typing`, and `BaseModel` from `pydantic`.
+
+The type checker sees the `BaseModel` interface, including `model_dump()`. It does
+not infer generated field attributes such as `body.name`. At runtime, Pydantic uses
+the generated model's validation, serialization and JSON Schema. The adapters also
+work with Arcanus dataclass transmuters and require `BaseModel` as the annotated type.
+
+Continue using `Author.Create(...)` and `Author.Update(...)` to construct values
+directly. See the [annotation reference](../../api/annotation.md) for the adapters.
+
 ## At an API boundary
 
 The pattern these enable, end to end (still no backend — swap in a real session under
@@ -148,21 +162,24 @@ def update_author(author: Author, body: dict) -> Author:
 
 ## With FastAPI
 
-Because `.Create` / `.Update` are real Pydantic models, you type them directly as request bodies —
-no hand-written `AuthorCreate` / `AuthorUpdate` classes to keep in sync. FastAPI validates the body
-against the generated schema (rejecting bad input with a 422) and documents it in OpenAPI; `shell()`
-and `absorb()` bridge to the transmuter:
+Use the annotation adapters on FastAPI request bodies. FastAPI validates against the
+generated schema, returns a 422 for invalid input, and documents the schema in OpenAPI.
+`shell()` and `absorb()` bridge the validated input to the transmuter:
 
 ```python
+from typing import Annotated
+
 from fastapi import FastAPI
+from pydantic import BaseModel
 from sqlalchemy import select
+from arcanus import Create, Update
 from arcanus.materia.sqlalchemy import Session  # SQLAlchemy materia persists the result
 
 app = FastAPI()
 
 
 @app.post("/authors")
-def create_author(body: Author.Create) -> Author:
+def create_author(body: Annotated[BaseModel, Create(Author)]) -> Author:
     author = Author.shell(body)  # Create excludes the id; body is validated
     with Session(engine) as session:
         session.add(author)
@@ -172,7 +189,7 @@ def create_author(body: Author.Create) -> Author:
 
 
 @app.patch("/authors/{author_id}")
-def update_author(author_id: int, body: Author.Update) -> Author:
+def update_author(author_id: int, body: Annotated[BaseModel, Update(Author)]) -> Author:
     with Session(engine) as session:
         author = session.get_one(Author, author_id)
         author.absorb(body)  # applies only the fields the client sent

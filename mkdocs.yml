@@ -62,6 +62,7 @@ nav:
       - Lifecycle & Async: concepts/lifecycle.md
   - API Reference:
       - Overview: api/index.md
+      - arcanus.annotation: api/annotation.md
       - arcanus.base: api/base.md
       - arcanus.association: api/association.md
       - arcanus.criteria: api/criteria.md

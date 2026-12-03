@@ -5,17 +5,61 @@ from copy import copy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Generic, TypeVar, overload
 
-from pydantic import AliasChoices, AliasPath
+from pydantic import AliasChoices, AliasPath, BaseModel, GetCoreSchemaHandler
 from pydantic.fields import FieldInfo
+from pydantic_core import CoreSchema
 
 if TYPE_CHECKING:
     from arcanus.base import Transmuter
 
-__all__ = ("AttributeInput", "Identity", "Transient", "TransientMap")
+__all__ = (
+    "AttributeInput",
+    "Create",
+    "Identity",
+    "Transient",
+    "TransientMap",
+    "Update",
+)
 
 InputT = TypeVar("InputT")
 SourceT = TypeVar("SourceT")
 Paths = dict[str | int, "str | Paths"]
+
+
+@dataclass(frozen=True)
+class Create:
+    """Validate ``Annotated[BaseModel, Create(Model)]`` with ``Model.Create``.
+
+    Static callers see BaseModel; Pydantic uses the cached generated model for
+    validation, serialization and JSON Schema. Construct inputs with Model.Create.
+    """
+
+    model: "type[Transmuter]"
+
+    def __get_pydantic_core_schema__(
+        self, source_type: type[BaseModel], handler: GetCoreSchemaHandler
+    ) -> CoreSchema:
+        if source_type is not BaseModel:
+            raise TypeError("Create must annotate BaseModel")
+        return handler.generate_schema(self.model.Create)
+
+
+@dataclass(frozen=True)
+class Update:
+    """Validate ``Annotated[BaseModel, Update(Model)]`` with ``Model.Update``.
+
+    Static callers see BaseModel; Pydantic uses the cached generated model for
+    validation, serialization and JSON Schema. Construct inputs with Model.Update.
+    """
+
+    model: "type[Transmuter]"
+
+    def __get_pydantic_core_schema__(
+        self, source_type: type[BaseModel], handler: GetCoreSchemaHandler
+    ) -> CoreSchema:
+        if source_type is not BaseModel:
+            raise TypeError("Update must annotate BaseModel")
+        return handler.generate_schema(self.model.Update)
 
 
 @dataclass(frozen=True)

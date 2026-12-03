@@ -1,4 +1,4 @@
-from arcanus.annotation import Identity, Transient
+from arcanus.annotation import Create, Identity, Transient, Update
 from arcanus.association import (
     GroupedRelationship,
     MappedRelationship,
@@ -39,6 +39,7 @@ __all__ = [
     "BaseTransmuter",
     "BookmarkCriteria",
     "Column",
+    "Create",
     "Criteria",
     "Cursor",
     "Expression",
@@ -64,5 +65,6 @@ __all__ = [
     "TypedRelationMap",
     "TypedRelationMaps",
     "TypedRelationship",
+    "Update",
     "provided",
 ]
