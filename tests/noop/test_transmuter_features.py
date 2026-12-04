@@ -22,7 +22,7 @@ class TestCreateModel:
     def test_create_model_excludes_identity_fields(self):
         """Test that Create model excludes Identity fields."""
         # Create model should not have 'id' field
-        partial = Book.Create(title="New Book", year=2024)  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Book.Create(title="New Book", year=2024)
 
         assert hasattr(partial, "title")
         assert hasattr(partial, "year")
@@ -30,7 +30,7 @@ class TestCreateModel:
 
     def test_create_model_excludes_associations(self):
         """Test that Create model excludes association fields."""
-        partial = Book.Create(title="New Book", year=2024)  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Book.Create(title="New Book", year=2024)
 
         # Association fields should not be in Create model
         assert not hasattr(partial, "author")
@@ -39,7 +39,7 @@ class TestCreateModel:
 
     def test_create_model_with_valid_data(self):
         """Test creating valid Create model instances."""
-        partial = Book.Create(  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Book.Create(
             title="Test Book",
             year=2024,
             author_id=1,
@@ -55,7 +55,7 @@ class TestCreateModel:
     def test_create_model_requires_non_optional_fields(self):
         """Test that Create model still validates required fields."""
         with pytest.raises(ValidationError) as exc_info:
-            Book.Create(year=2024)  # Missing required 'title'  # type: ignore[ty:pydantic-discarded-extra-argument]
+            Book.Create(year=2024)  # Missing required 'title'
 
         errors = exc_info.value.errors()
         assert any("title" in str(error["loc"]) for error in errors)
@@ -83,7 +83,7 @@ class TestUpdateModel:
 
     def test_update_model_makes_all_fields_optional(self):
         """Test that Update model makes all non-frozen fields optional."""
-        partial = Book.Update(title="Updated Title")  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Book.Update(title="Updated Title")
 
         data = partial.model_dump(exclude_none=True)
         assert "title" in data
@@ -95,7 +95,7 @@ class TestUpdateModel:
 
     def test_update_model_excludes_associations(self):
         """Test that Update model excludes association fields."""
-        partial = Book.Update(title="Updated")  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Book.Update(title="Updated")
 
         assert not hasattr(partial, "author")
         assert not hasattr(partial, "publisher")
@@ -103,7 +103,7 @@ class TestUpdateModel:
 
     def test_update_model_with_multiple_fields(self):
         """Test Update model with multiple fields."""
-        partial = Book.Update(  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Book.Update(
             title="New Title",
             year=2025,
         )
@@ -133,7 +133,7 @@ class TestShellMethod:
 
     def test_shell_from_create_model(self):
         """Test creating full model from Create model."""
-        partial = Book.Create(title="Partial Book", year=2024)  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Book.Create(title="Partial Book", year=2024)
         book = Book.shell(partial)
 
         assert isinstance(book, Book)
@@ -144,7 +144,7 @@ class TestShellMethod:
     def test_shell_ignores_extra_fields_in_partial(self):
         """Test that shell() ignores fields that shouldn't exist in target."""
         # Create model with extra 'id' field (should be ignored)
-        partial = Book.Create(  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Book.Create(
             id=999,  # This should be ignored
             title="Test Book",
             year=2024,
@@ -166,7 +166,7 @@ class TestShellMethod:
 
     def test_shell_preserves_valid_fields(self):
         """Test that shell() preserves all valid fields from partial."""
-        partial = Author.Create(name="Test Author", field="Physics")  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Author.Create(name="Test Author", field="Physics")
         author = Author.shell(partial)
 
         assert author.name == "Test Author"
@@ -180,7 +180,7 @@ class TestAbsorbMethod:
     def test_absorb_updates_provided_fields(self):
         """Test that absorb() updates only the provided fields."""
         book = Book(id=1, title="Original Title", year=2020)
-        partial = Book.Update(title="Updated Title")  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Book.Update(title="Updated Title")
 
         updated_book = book.absorb(partial)
 
@@ -192,7 +192,7 @@ class TestAbsorbMethod:
     def test_absorb_ignores_none_values(self):
         """Test that absorb() behavior with None values in Update model."""
         book = Book(id=2, title="Original", year=2020, author_id=5)
-        partial = Book.Update(title="Updated", author_id=None)  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Book.Update(title="Updated", author_id=None)
 
         book.absorb(partial)
 
@@ -204,7 +204,7 @@ class TestAbsorbMethod:
 
         # Test filtering None values before absorb
         book2 = Book(id=3, title="Original2", year=2021, author_id=10)
-        partial2 = Book.Update(title="Updated2", author_id=None)  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial2 = Book.Update(title="Updated2", author_id=None)
         # Filter out None values
         update_data = {k: v for k, v in partial2.model_dump().items() if v is not None}
         book2.absorb(Book.Update(**update_data))
@@ -215,7 +215,7 @@ class TestAbsorbMethod:
     def test_absorb_with_multiple_updates(self):
         """Test absorbing multiple fields at once."""
         author = Author(id=1, name="Original Name", field="Physics")
-        partial = Author.Update(name="New Name", field="Biology")  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Author.Update(name="New Name", field="Biology")
 
         author.absorb(partial)
 
@@ -228,7 +228,7 @@ class TestAbsorbMethod:
         book = Book(id=1, title="Test", year=2020)
 
         # Update model shouldn't have 'id', but if someone passes it in dict
-        partial = Book.Update(id=999, title="Updated")  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Book.Update(id=999, title="Updated")
 
         book.absorb(partial)
 
@@ -238,7 +238,7 @@ class TestAbsorbMethod:
     def test_absorb_returns_self(self):
         """Test that absorb() returns the same instance."""
         author = Author(id=1, name="Test", field="Physics")
-        partial = Author.Update(name="Updated")  # type: ignore[ty:pydantic-discarded-extra-argument]
+        partial = Author.Update(name="Updated")
 
         result = author.absorb(partial)
 
@@ -297,7 +297,7 @@ class TestWriteOnceFields:
 
     def test_write_once_round_trips_through_shell(self):
         account = Account.shell(
-            Account.Create(username="neo", password="trinity", api_token="tok-123")  # type: ignore[ty:pydantic-discarded-extra-argument]
+            Account.Create(username="neo", password="trinity", api_token="tok-123")
         )
         assert account.api_token == "tok-123"
         assert account.id is None  # generated identity stays default
@@ -312,20 +312,20 @@ class TestMaskedFields:
 
     def test_masked_field_written_via_shell(self):
         account = Account.shell(
-            Account.Create(username="neo", password="trinity", api_token="tok")  # type: ignore[ty:pydantic-discarded-extra-argument]
+            Account.Create(username="neo", password="trinity", api_token="tok")
         )
         assert account.password == "trinity"
 
     def test_masked_field_written_via_absorb(self):
         account = Account.shell(
-            Account.Create(username="neo", password="old", api_token="tok")  # type: ignore[ty:pydantic-discarded-extra-argument]
+            Account.Create(username="neo", password="old", api_token="tok")
         )
-        account.absorb(Account.Update(password="new"))  # type: ignore[ty:pydantic-discarded-extra-argument]
+        account.absorb(Account.Update(password="new"))
         assert account.password == "new"
 
     def test_masked_field_hidden_from_model_dump(self):
         account = Account.shell(
-            Account.Create(username="neo", password="secret", api_token="tok")  # type: ignore[ty:pydantic-discarded-extra-argument]
+            Account.Create(username="neo", password="secret", api_token="tok")
         )
         dumped = account.model_dump()
         assert "password" not in dumped  # hidden from the API response

@@ -4,26 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from operator import attrgetter
-from typing import Any, Literal, ParamSpec, Protocol, TypeVar, cast
+from typing import Any, Literal, TypeVar
 
 from sqlalchemy.orm.attributes import AttributeEventToken
-from sqlalchemy.orm.collections import collection as sqlalchemy_collection
+from sqlalchemy.orm.collections import collection
 
 K = TypeVar("K")
 V = TypeVar("V")
-P = ParamSpec("P")
-R = TypeVar("R")
-
-
-class CollectionDecorators(Protocol):
-    def appender(self, fn: Callable[P, R]) -> Callable[P, R]: ...
-
-    def remover(self, fn: Callable[P, R]) -> Callable[P, R]: ...
-
-    def iterator(self, fn: Callable[P, R]) -> Callable[P, R]: ...
-
-
-collection = cast(CollectionDecorators, sqlalchemy_collection)
 
 
 class KeyFuncListDict(dict[K, list[V]]):
@@ -47,7 +34,7 @@ class KeyFuncListDict(dict[K, list[V]]):
         super().__init__()
         self.keyfunc = keyfunc
 
-    @collection.appender
+    @collection.appender  # type: ignore[misc, ty:dynamic-function-decorator-return]
     def set(
         self,
         value: V,
@@ -59,7 +46,7 @@ class KeyFuncListDict(dict[K, list[V]]):
             dict.__setitem__(self, key, [])
         dict.__getitem__(self, key).append(value)
 
-    @collection.remover
+    @collection.remover  # type: ignore[misc, ty:dynamic-function-decorator-return]
     def remove(
         self,
         value: V,
@@ -72,7 +59,7 @@ class KeyFuncListDict(dict[K, list[V]]):
         if not lst:
             dict.__delitem__(self, key)
 
-    @collection.iterator
+    @collection.iterator  # type: ignore[misc, ty:dynamic-function-decorator-return]
     def _values(self) -> Iterator[V]:
         """Yield every individual ORM object across all keys."""
         for lst in dict.values(self):

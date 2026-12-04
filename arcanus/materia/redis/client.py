@@ -11,7 +11,6 @@ from uuid import UUID
 
 import redis
 import redis.asyncio
-from pydantic import TypeAdapter
 
 from arcanus.base import Transmuter, TransmuterMetaclass
 from arcanus.materia.base import active_materia
@@ -73,7 +72,7 @@ class Redis(redis.Redis):
         data = cast(bytes | None, self.get(key))
         if data is None:
             return None
-        return cast("TypeAdapter[T]", get_cached_adapter(entity)).validate_json(data)
+        return get_cached_adapter(entity).validate_json(data)
 
     def tset(
         self,
@@ -114,7 +113,7 @@ class Redis(redis.Redis):
             return []
         keys = [_make_key(entity, i) for i in idents]
         raw = cast(list[bytes | None], self.mget(keys))
-        adapter = cast("TypeAdapter[T]", get_cached_adapter(entity))
+        adapter = get_cached_adapter(entity)
         return [adapter.validate_json(v) if v is not None else None for v in raw]
 
 
@@ -137,7 +136,7 @@ class AsyncRedis(redis.asyncio.Redis):
         data: bytes | None = await self.get(key)
         if data is None:
             return None
-        return cast("TypeAdapter[T]", get_cached_adapter(entity)).validate_json(data)
+        return get_cached_adapter(entity).validate_json(data)
 
     async def tset(
         self,
@@ -177,5 +176,5 @@ class AsyncRedis(redis.asyncio.Redis):
             return []
         keys = [_make_key(entity, i) for i in idents]
         raw = await self.mget(keys)
-        adapter = cast("TypeAdapter[T]", get_cached_adapter(entity))
+        adapter = get_cached_adapter(entity)
         return [adapter.validate_json(v) if v is not None else None for v in raw]

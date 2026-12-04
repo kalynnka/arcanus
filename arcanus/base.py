@@ -9,6 +9,7 @@ from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
+    Optional,
     Protocol,
     Self,
     TypeVar,
@@ -50,6 +51,10 @@ from arcanus.materia.base import (
 
 if TYPE_CHECKING:
     from typing_extensions import TypeForm
+
+    class PartialModel(BaseModel):
+        def __init__(self, **data: Any) -> None: ...
+
 
 # Cache NoOpMateria singleton for fast identity check
 _noop_materia = NoOpMateria()
@@ -93,18 +98,6 @@ class TransmuterProxied(Protocol):
 
 class ColumnProvider(Protocol):
     __name__: str
-
-
-class PartialModelFactory(Protocol):
-    def __call__(
-        self,
-        model_name: str,
-        /,
-        *,
-        __config__: ConfigDict,
-        __module__: str,
-        **field_definitions: tuple[TypeForm[U] | None, FieldInfo],
-    ) -> type[BaseModel]: ...
 
 
 class TransmuterType(Protocol):
@@ -249,8 +242,8 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
         __transmuter_persistent_fields__: ClassVar[dict[str, FieldInfo]]
         model_associations: ClassVar[dict[str, FieldInfo]]
         model_identities: ClassVar[dict[str, FieldInfo]]
-        Create: ClassVar[type[BaseModel]]
-        Update: ClassVar[type[BaseModel]]
+        Create: ClassVar[type[PartialModel]]
+        Update: ClassVar[type[PartialModel]]
 
         @classmethod
         def model_validate(
@@ -296,11 +289,7 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
                 "@provided; only provided computed fields resolve to provider "
                 "expressions."
             )
-        if not issubclass(cls, BaseModel):
-            raise TypeError(f"{cls.__name__} is not a generic Pydantic model")
-        return BaseModel.__class_getitem__.__func__(
-            cls, cast("TypeForm[U] | tuple[TypeForm[U], ...]", typevar_values)
-        )
+        return BaseModel.__class_getitem__.__func__(cls, typevar_values)  # type: ignore[arg-type, ty:invalid-argument-type]
 
     def __hash__(self) -> int:
         return id(self)
@@ -323,9 +312,7 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
     def __getattr__(self, name: str) -> Any:
         # Try the normal __getattr__ chain (handles BaseModel specifics)
         try:
-            get_attribute = getattr(super(), "__getattr__", None)
-            if get_attribute is not None:
-                return get_attribute(name)
+            return super().__getattr__(name)  # type: ignore[misc, ty:missing-attribute]  # pyright: ignore[reportAttributeAccessIssue]
         except AttributeError:
             pass
         # Proxy to the underlying materia provider
@@ -569,8 +556,8 @@ class TransmuterMetaclass(TransmuterTypingMetaclass, ModelMetaclass):
     __transmuter_transient_map__: TransientMap | None
     __transmuter_transient_fields__: dict[str, FieldInfo]
     __transmuter_persistent_fields__: dict[str, FieldInfo]
-    __transmuter_create_model__: type[BaseModel] | None
-    __transmuter_update_model__: type[BaseModel] | None
+    __transmuter_create_model__: type[PartialModel] | None
+    __transmuter_update_model__: type[PartialModel] | None
     __transmuter_is_dataclass__: bool
 
     if TYPE_CHECKING:
@@ -795,7 +782,7 @@ class TransmuterMetaclass(TransmuterTypingMetaclass, ModelMetaclass):
         return self.__transmuter_materia__.formulars
 
     @property
-    def Create(self) -> type[BaseModel]:
+    def Create(self) -> type[PartialModel]:
         if self.__transmuter_create_model__:
             return self.__transmuter_create_model__
 
@@ -825,17 +812,18 @@ class TransmuterMetaclass(TransmuterTypingMetaclass, ModelMetaclass):
             info.exclude = None
             field_definitions[field_name] = (info.annotation, info)
 
-        self.__transmuter_create_model__ = cast(PartialModelFactory, create_model)(
+        model: type[PartialModel] = create_model(  # type: ignore[call-overload, ty:no-matching-overload]
             f"{self.__name__}Create",
             __config__=config,
             __module__=self.__module__,
             **field_definitions,
         )
+        self.__transmuter_create_model__ = model
 
-        return self.__transmuter_create_model__
+        return model
 
     @property
-    def Update(self) -> type[BaseModel]:
+    def Update(self) -> type[PartialModel]:
         if self.__transmuter_update_model__:
             return self.__transmuter_update_model__
 
@@ -859,17 +847,19 @@ class TransmuterMetaclass(TransmuterTypingMetaclass, ModelMetaclass):
                 # so absorb()'s model_dump(exclude_unset=True) carries it through.
                 info.exclude = None
                 # Metadata constrains the value type, not the nullable wrapper.
-                annotation = info.rebuild_annotation() | None
+                # Optional[...] also handles forward-ref/str annotations.
+                annotation = Optional[info.rebuild_annotation()]  # type: ignore[valid-type, ty:invalid-type-form]  # noqa: UP045
                 info.metadata = []
                 field_definitions[field_name] = (annotation, info)
 
-        self.__transmuter_update_model__ = cast(PartialModelFactory, create_model)(
+        model: type[PartialModel] = create_model(  # type: ignore[call-overload, ty:no-matching-overload]
             f"{self.__name__}Update",
             __config__=config,
             __module__=self.__module__,
             **field_definitions,
         )
-        return self.__transmuter_update_model__
+        self.__transmuter_update_model__ = model
+        return model
 
 
 class BaseTransmuter(Transmuter, BaseModel, metaclass=TransmuterMetaclass):

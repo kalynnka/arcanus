@@ -206,7 +206,7 @@ def make_transmuter_dataclass(cls: type[_T]) -> type[_T]:
         and is_dataclass(cls)
         and cls.__transmuter_complete__
     ):
-        return cast("type[_T]", cls)
+        return cls
 
     if not is_pydantic_dataclass(cls):
         raise TypeError(
@@ -357,10 +357,7 @@ def dataclass(
                 slots=slots,
             )
         # Step 2: convert to transmuter
-        return cast(
-            "type[_T]",
-            make_transmuter_dataclass(cast("type[PydanticDataclass]", inner_cls)),
-        )
+        return make_transmuter_dataclass(inner_cls)  # type: ignore[return-value, ty:invalid-argument-type]
 
     if _cls is not None:
         return process(_cls)

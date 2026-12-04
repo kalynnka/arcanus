@@ -197,8 +197,7 @@ class Association(Generic[A]):
                 instance = cls(handler(value))
 
             instance.__args__ = (generic_type,)
-            if info.field_name is not None:
-                instance.field_name = info.field_name
+            instance.field_name = info.field_name  # type: ignore[assignment, ty:invalid-assignment]  # pyright: ignore[reportAttributeAccessIssue]
             # instance = materia.association_after_validator(instance, info)
 
             return instance
@@ -281,8 +280,7 @@ class Association(Generic[A]):
     @staticmethod
     def ensure_mutable(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            self = cast("Association[A]", args[0])
+        def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             if self.field_info.frozen:
                 raise ValidationError.from_exception_data(
                     type(self.__instance__).__name__
@@ -296,9 +294,9 @@ class Association(Generic[A]):
                         }
                     ],
                 )
-            return func(*args, **kwargs)
+            return func(self, *args, **kwargs)  # pyright: ignore[reportCallIssue]
 
-        return wrapper
+        return wrapper  # type: ignore[return-value, ty:invalid-explicit-return]
 
     @property
     def loaded(self) -> bool:
@@ -955,12 +953,11 @@ class RelationSet(set[T], Association[T]):
     @staticmethod
     def ensure_loaded(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            self = cast("RelationSet[T]", args[0])
+        def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             self._load()
-            return func(*args, **kwargs)
+            return func(self, *args, **kwargs)  # pyright: ignore[reportCallIssue]
 
-        return wrapper
+        return wrapper  # type: ignore[return-value, ty:invalid-explicit-return]
 
     def _load(self) -> Self:
         # already loaded
@@ -1243,7 +1240,7 @@ class RelationSet(set[T], Association[T]):
 
     @ensure_loaded
     def __xor__(self, other: AbstractSet[D]) -> set[T | D]:
-        return super().symmetric_difference(other)
+        return super().__xor__(other)  # type: ignore[operator, ty:invalid-argument-type, ty:unsound-return]
 
     @ensure_loaded
     @Association.ensure_mutable
@@ -1343,8 +1340,7 @@ class RelationMap(dict[K, T], Association[T]):
                 instance = cls(handler(value))
 
             instance.__args__ = (key_type, value_type)
-            if info.field_name is not None:
-                instance.field_name = info.field_name
+            instance.field_name = info.field_name  # type: ignore[assignment, ty:invalid-assignment]  # pyright: ignore[reportAttributeAccessIssue]
 
             return instance
 
@@ -1452,12 +1448,11 @@ class RelationMap(dict[K, T], Association[T]):
     @staticmethod
     def ensure_loaded(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            self = cast("RelationMap[K, T]", args[0])
+        def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             self._load()
-            return func(*args, **kwargs)
+            return func(self, *args, **kwargs)  # pyright: ignore[reportCallIssue]
 
-        return wrapper
+        return wrapper  # type: ignore[return-value, ty:invalid-explicit-return]
 
     def _load(self) -> Self:
         # already loaded
@@ -1821,8 +1816,7 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
                 instance = cls(handler(value))
 
             instance.__args__ = (key_type, value_type)
-            if info.field_name is not None:
-                instance.field_name = info.field_name
+            instance.field_name = info.field_name  # type: ignore[assignment, ty:invalid-assignment]  # pyright: ignore[reportAttributeAccessIssue]
 
             return instance
 
@@ -1953,12 +1947,11 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
     @staticmethod
     def ensure_loaded(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            self = cast("RelationGroupMap[K, T]", args[0])
+        def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             self._load()
-            return func(*args, **kwargs)
+            return func(self, *args, **kwargs)  # pyright: ignore[reportCallIssue]
 
-        return wrapper
+        return wrapper  # type: ignore[return-value, ty:invalid-explicit-return]
 
     def _load(self) -> Self:
         # already loaded
@@ -2417,8 +2410,7 @@ class TypedRelationMap(dict[str, "Transmuter"], Association[TD]):
 
             instance.__args__ = (typed_dict_cls,)
             instance.__typed_dict__ = typed_dict_cls
-            if info.field_name is not None:
-                instance.field_name = info.field_name
+            instance.field_name = info.field_name  # type: ignore[assignment, ty:invalid-assignment]  # pyright: ignore[reportAttributeAccessIssue]
 
             return instance
 
@@ -2507,12 +2499,11 @@ class TypedRelationMap(dict[str, "Transmuter"], Association[TD]):
     @staticmethod
     def ensure_loaded(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            self = cast("TypedRelationMap[TD]", args[0])
+        def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             self._load()
-            return func(*args, **kwargs)
+            return func(self, *args, **kwargs)  # pyright: ignore[reportCallIssue]
 
-        return wrapper
+        return wrapper  # type: ignore[return-value, ty:invalid-explicit-return]
 
     def _load(self) -> Self:
         if not self.__instance__:

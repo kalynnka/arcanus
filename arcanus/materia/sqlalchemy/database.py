@@ -6,7 +6,6 @@ from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Sequenc
 from functools import reduce
 from types import GenericAlias, TracebackType, UnionType
 from typing import (
-    TYPE_CHECKING,
     Annotated,
     Any,
     Literal,
@@ -78,20 +77,11 @@ from arcanus.materia.sqlalchemy.result import (
 )
 from arcanus.utils import get_cached_adapter
 
-if TYPE_CHECKING:
-    from typing_extensions import TypeForm
-
 T = TypeVar("T", bound=Transmuter)
 
 
 class PolymorphicInspection(Protocol):
     with_polymorphic_mappers: Sequence[Mapper[Any]]
-
-
-class AnnotatedTypeFactory(Protocol):
-    def __getitem__(
-        self, parameters: tuple[TypeForm[T], Tag | Discriminator]
-    ) -> TypeForm[T]: ...
 
 
 def polymorphic_discriminator(discriminator_key: str) -> Callable[..., str | None]:
@@ -125,12 +115,12 @@ def contains_transmuter_type(entity: Any) -> bool:
 def discriminated_union_type(
     variants: Sequence[tuple[type[Transmuter], Any]], discriminator_key: str
 ) -> Any:
-    annotated = cast(AnnotatedTypeFactory, Annotated)
     tagged_variants = [
-        annotated[transmuter, Tag(str(identity))] for transmuter, identity in variants
+        Annotated[transmuter, Tag(str(identity))]  # type: ignore[valid-type, ty:invalid-type-form]
+        for transmuter, identity in variants
     ]
-    return annotated[
-        union_type(tagged_variants),
+    return Annotated[
+        union_type(tagged_variants),  # type: ignore[valid-type, ty:invalid-type-form]
         Discriminator(polymorphic_discriminator(discriminator_key)),
     ]
 
@@ -211,13 +201,9 @@ def resolve_statement_entities(statement: Executable) -> list[Any]:
     elif isinstance(statement, (Insert, Update, Delete)) and statement._returning:
         for item in statement._returning:
             namespace = item.entity_namespace
-            formulars = active_materia.get().formulars.reverse
-            transmuter = (
-                formulars[cast("type[TransmuterProxied]", namespace)]
-                if isinstance(namespace, builtins.type) and namespace in formulars
-                else None
-            )
-            if transmuter:
+            if isinstance(namespace, builtins.type) and (
+                transmuter := active_materia.get().formulars.reverse.get(namespace)  # type: ignore[arg-type]
+            ):
                 entities.append(transmuter)
             else:
                 try:

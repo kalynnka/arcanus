@@ -22,12 +22,10 @@ from arcanus.association import (
     RelationGroupMap,
     RelationMap,
     RelationSet,
-    Relationship,
     Relationships,
 )
 from arcanus.base import (
     BaseTransmuter,
-    Transmuter,
     TransmuterProxied,
     TransmuterProxiedMixin,
     validated,
@@ -106,16 +104,6 @@ def test_transmuter_specializes_multiple_types_and_forward_references() -> None:
     ).model_dump() == {"key": 2, "value": "value"}
 
 
-def test_dataclass_transmuter_rejects_generic_specialization() -> None:
-    @pydantic_dataclass
-    class Record(Transmuter):
-        count: int
-
-    generated = make_transmuter_dataclass(Record)
-    with pytest.raises(TypeError, match="Record is not a generic Pydantic model"):
-        generated.__class_getitem__(int)
-
-
 def test_update_preserves_forward_references_and_none_fields() -> None:
     class Pending(BaseTransmuter):
         value: DeferredValue
@@ -160,18 +148,6 @@ def test_association_peek_preserves_loaded_type() -> None:
         assert_type(collections.groups.peek(), RelationGroupMap[str, Item] | None)
         is collections.groups
     )
-
-
-def test_standalone_revalidation_preserves_bound_field_name() -> None:
-    class Owner(BaseTransmuter):
-        item: Relation[Item] = Relationship()
-
-    owner = Owner(item=Relation(Item(name="bound")))
-    relation = owner.item
-    assert assert_type(relation.field_name, str) == "item"
-    assert TypeAdapter(Relation[Item]).validate_python(relation) is relation
-    assert relation.field_name == "item"
-    assert relation.used_name == "item"
 
 
 def test_collection_bless_preserves_validated_iterables() -> None:

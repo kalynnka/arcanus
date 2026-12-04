@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   lint:
-    name: Ruff and ty
+    name: Ruff Lint & Format
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: "3.11"

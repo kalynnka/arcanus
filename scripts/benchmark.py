@@ -22,15 +22,15 @@ Typical use:
 from __future__ import annotations
 
 import dataclasses
+import json
 import pathlib
 import statistics
 import subprocess
 import sys
 from enum import Enum
-from typing import Annotated, NotRequired
+from typing import Annotated, Any
 
 import typer
-from pydantic import JsonValue, TypeAdapter
 from rich.box import SIMPLE_HEAVY
 from rich.console import Console
 from rich.markup import escape
@@ -42,7 +42,6 @@ from rich.progress import (
     TimeElapsedColumn,
 )
 from rich.table import Table
-from typing_extensions import TypedDict
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 BENCHMARK_DIR = REPO_ROOT / "benchmark"
@@ -113,21 +112,6 @@ class GapRow:
         return self.candidate - self.reference
 
 
-class BenchmarkStats(TypedDict):
-    min: float
-
-
-class BenchmarkEntry(TypedDict):
-    name: str
-    group: NotRequired[str | None]
-    params: NotRequired[dict[str, JsonValue] | None]
-    stats: BenchmarkStats
-
-
-class BenchmarkReport(TypedDict):
-    benchmarks: NotRequired[list[BenchmarkEntry]]
-
-
 # ── parsing & gap math ────────────────────────────────────────────────────────
 
 
@@ -145,13 +129,13 @@ def classify_role(name: str) -> str | None:
     return None
 
 
-def size_label(params: dict[str, JsonValue] | None) -> str:
+def size_label(params: dict[str, Any] | None) -> str:
     if not params:
         return ""
     return ",".join(f"{k}={v}" for k, v in sorted(params.items()))
 
 
-def build_records(payload: BenchmarkReport) -> list[Record]:
+def build_records(payload: dict[str, Any]) -> list[Record]:
     records: list[Record] = []
     for entry in payload.get("benchmarks", []):
         role = classify_role(entry["name"])
@@ -175,7 +159,7 @@ def _best(records: list[Record], role: str) -> float | None:
     return min(times) if times else None
 
 
-def compute_gaps(payload: BenchmarkReport) -> list[GapRow]:
+def compute_gaps(payload: dict[str, Any]) -> list[GapRow]:
     buckets: dict[tuple[str, str, str], list[Record]] = {}
     for record in build_records(payload):
         buckets.setdefault((record.axis, record.group, record.size), []).append(record)
@@ -224,7 +208,7 @@ def _measure(
     warmup: int,
     max_time: float | None,
     out_path: pathlib.Path,
-) -> BenchmarkReport:
+) -> dict[str, Any]:
     """Run the benchmark suite, writing JSON to out_path.
 
     pytest output is hidden — its ``-v`` stream is parsed only to drive a progress
@@ -286,10 +270,10 @@ def _measure(
             f"Full output: [underline]{log}[/underline]"
         )
         raise typer.Exit(1)
-    return TypeAdapter(BenchmarkReport).validate_json(out_path.read_text())
+    return json.loads(out_path.read_text())
 
 
-def _load_saved(name: str) -> BenchmarkReport:
+def _load_saved(name: str) -> dict[str, Any]:
     path = name if name.endswith(".json") else f"{name}.json"
     candidate = pathlib.Path(path)
     if not candidate.is_absolute():
@@ -300,7 +284,7 @@ def _load_saved(name: str) -> BenchmarkReport:
             f"[bold]bench report --save {name}[/bold]"
         )
         raise typer.Exit(2)
-    return TypeAdapter(BenchmarkReport).validate_json(candidate.read_text())
+    return json.loads(candidate.read_text())
 
 
 # ── rendering ─────────────────────────────────────────────────────────────────
