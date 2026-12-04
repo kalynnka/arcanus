@@ -198,10 +198,10 @@ class Column(Generic[T]):
     def __le__(self, value: object) -> Expression[bool]:
         return self.operate("le", value)
 
-    def __eq__(self, value: object) -> Expression[bool]:  # type: ignore[override]
+    def __eq__(self, value: object) -> Expression[bool]:  # type: ignore[override, ty:incompatible-method-override]
         return self.operate("eq", value)
 
-    def __ne__(self, value: object) -> Expression[bool]:  # type: ignore[override]
+    def __ne__(self, value: object) -> Expression[bool]:  # type: ignore[override, ty:incompatible-method-override]
         return self.operate("ne", value)
 
     def __gt__(self, value: object) -> Expression[bool]:
@@ -390,7 +390,7 @@ class Order(Generic[T]):
         return compiler.order(self)
 
     def dump(self) -> str:
-        column = cast(Column[T], self.column)
+        column = self.column
         return f"-{column.used_name}" if self.descending else f"+{column.used_name}"
 
     def reverse(self) -> Self:

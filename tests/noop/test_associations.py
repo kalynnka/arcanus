@@ -99,7 +99,7 @@ class TestRelationValidation:
 
         # Invalid type should raise ValidationError
         with pytest.raises(ValidationError):
-            book.author.value = "not an author"
+            book.author.value = "not an author"  # type: ignore[ty:invalid-assignment]
 
     def test_relation_none_validation_required(self):
         """Test that required Relation fields cannot be set to None."""
@@ -111,7 +111,7 @@ class TestRelationValidation:
 
         # Author is required, setting to None should fail
         with pytest.raises(ValidationError):
-            book.author.value = None
+            book.author.value = None  # type: ignore[ty:invalid-assignment]
 
     def test_relation_none_validation_optional(self):
         """Test that optional Relation fields can be None."""
@@ -144,7 +144,7 @@ class TestRelationValidation:
                 id=1,
                 title="Test",
                 year=2000,
-                author=Relation("not an author"),  # pyright: ignore[reportArgumentType]
+                author=Relation("not an author"),  # type: ignore[ty:invalid-argument-type]
             )
 
 

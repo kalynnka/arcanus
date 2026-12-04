@@ -26,6 +26,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from arcanus import Criteria, Cursor, Relation, Relationship, provided
 from arcanus.base import BaseTransmuter, Identity
+from arcanus.criteria import CriteriaValue
+from arcanus.expression import Expression, Order
 from arcanus.materia.base import BaseMateria
 from arcanus.materia.sqlalchemy import AsyncSession, selectinload
 from tests.models import Base
@@ -406,8 +408,8 @@ class TestNullableCursorPagination:
     async def _walk(
         self,
         session: AsyncSession,
-        expressions: tuple,
-        orders: tuple,
+        expressions: tuple[Expression[bool], ...],
+        orders: tuple[Order[CriteriaValue], ...],
     ) -> list[int | None]:
         options = (selectinload(MemoSchema["source"]),)
         collected: list[int | None] = []

@@ -88,7 +88,8 @@ class TestTransmuterORMCreation:
 
             # ID should now be set
             assert author.id is not None
-            assert author.__transmuter_provided__.id is not None  # type: ignore
+            assert isinstance(author.__transmuter_provided__, models.Author)
+            assert author.__transmuter_provided__.id is not None
 
     def test_nested_transmuter_creation(self, engine: Engine):
         """Test creating nested transmuters with relationships."""

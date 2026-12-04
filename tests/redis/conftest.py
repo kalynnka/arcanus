@@ -74,7 +74,7 @@ class FakeClient(Redis, fakeredis.FakeRedis):
     """Sync Redis backed by an in-memory fakeredis server."""
 
 
-class FakeAsyncClient(AsyncRedis, fakeredis.aioredis.FakeRedis):
+class FakeAsyncClient(AsyncRedis, fakeredis.aioredis.FakeRedis):  # type: ignore[ty:incompatible-method-override]
     """AsyncRedis backed by an in-memory fakeredis server."""
 
 

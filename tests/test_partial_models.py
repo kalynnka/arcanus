@@ -227,7 +227,7 @@ def test_absorb_rejects_non_parent_and_non_update_models() -> None:
         name: str | None = None
         description: str | None = None
 
-    class SubclassedUpdate(ProjectMetadata.Update):
+    class SubclassedUpdate(ProjectMetadata.Update):  # type: ignore[ty:unsupported-base]
         pass
 
     project = Project(name="original", description="keep")

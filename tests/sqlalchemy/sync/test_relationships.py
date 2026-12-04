@@ -407,6 +407,7 @@ class TestCircularRelationships:
             detail.revalidate()
 
             # Navigate in circle
+            assert book.detail.value is not None
             assert book.detail.value.book.value is book
 
 

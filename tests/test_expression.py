@@ -246,10 +246,10 @@ def test_order_objects_from_columns():
 class NativeRecorder:
     __hash__ = object.__hash__
 
-    def __eq__(self, value: object) -> object:
+    def __eq__(self, value: object) -> object:  # type: ignore[ty:incompatible-method-override]
         return ("eq", value)
 
-    def __ne__(self, value: object) -> object:
+    def __ne__(self, value: object) -> object:  # type: ignore[ty:incompatible-method-override]
         return ("ne", value)
 
     def __lt__(self, value: object) -> object:
@@ -396,7 +396,7 @@ def test_expression_rejects_malformed_any_has_and_dump_shapes():
 
 
 def test_expression_rejects_unknown_kind():
-    expression = Expression(kind="unknown")  # type: ignore[arg-type]
+    expression = Expression(kind="unknown")  # type: ignore[arg-type, ty:invalid-argument-type]
 
     with pytest.raises(ValueError, match="Unsupported expression kind"):
         expression()

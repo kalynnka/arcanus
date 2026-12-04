@@ -17,8 +17,12 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from arcanus.association import TypedRelationMap, TypedRelationMaps
+from arcanus.association import (
+    TypedRelationMap,
+    TypedRelationMaps,  # type: ignore[ty:deprecated]
+)
 from tests.transmuters import (
+    DocumentMedia,
     Gallery,
     ImageMedia,
     OptionalGallery,
@@ -220,7 +224,7 @@ class TestTypedRelationMapBless:
         )
         return gallery.media
 
-    def test_bless_whole_dict(self, trm: TypedRelationMap):
+    def test_bless_whole_dict(self, trm: TypedRelationMap[DocumentMedia]):
         blessed = trm.bless(
             {
                 "image": {"id": 10, "name": "raw_img", "width": 1, "height": 1},
@@ -230,14 +234,14 @@ class TestTypedRelationMapBless:
         assert isinstance(blessed["image"], ImageMedia)
         assert isinstance(blessed["video"], VideoMedia)
 
-    def test_bless_value_correct_type(self, trm: TypedRelationMap):
+    def test_bless_value_correct_type(self, trm: TypedRelationMap[DocumentMedia]):
         img = trm.bless_value(
             "image", {"id": 10, "name": "raw_img", "width": 1, "height": 1}
         )
         assert isinstance(img, ImageMedia)
         assert img.name == "raw_img"
 
-    def test_bless_value_wrong_key(self, trm: TypedRelationMap):
+    def test_bless_value_wrong_key(self, trm: TypedRelationMap[DocumentMedia]):
         with pytest.raises(KeyError, match="audio"):
             trm.bless_value("audio", {"id": 1, "name": "x"})
 

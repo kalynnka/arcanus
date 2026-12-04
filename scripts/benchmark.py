@@ -28,7 +28,7 @@ import statistics
 import subprocess
 import sys
 from enum import Enum
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from rich.box import SIMPLE_HEAVY
@@ -129,13 +129,13 @@ def classify_role(name: str) -> str | None:
     return None
 
 
-def size_label(params: dict | None) -> str:
+def size_label(params: dict[str, Any] | None) -> str:
     if not params:
         return ""
     return ",".join(f"{k}={v}" for k, v in sorted(params.items()))
 
 
-def build_records(payload: dict) -> list[Record]:
+def build_records(payload: dict[str, Any]) -> list[Record]:
     records: list[Record] = []
     for entry in payload.get("benchmarks", []):
         role = classify_role(entry["name"])
@@ -159,7 +159,7 @@ def _best(records: list[Record], role: str) -> float | None:
     return min(times) if times else None
 
 
-def compute_gaps(payload: dict) -> list[GapRow]:
+def compute_gaps(payload: dict[str, Any]) -> list[GapRow]:
     buckets: dict[tuple[str, str, str], list[Record]] = {}
     for record in build_records(payload):
         buckets.setdefault((record.axis, record.group, record.size), []).append(record)
@@ -208,7 +208,7 @@ def _measure(
     warmup: int,
     max_time: float | None,
     out_path: pathlib.Path,
-) -> dict:
+) -> dict[str, Any]:
     """Run the benchmark suite, writing JSON to out_path.
 
     pytest output is hidden — its ``-v`` stream is parsed only to drive a progress
@@ -273,7 +273,7 @@ def _measure(
     return json.loads(out_path.read_text())
 
 
-def _load_saved(name: str) -> dict:
+def _load_saved(name: str) -> dict[str, Any]:
     path = name if name.endswith(".json") else f"{name}.json"
     candidate = pathlib.Path(path)
     if not candidate.is_absolute():

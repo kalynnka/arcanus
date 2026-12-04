@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Annotated, ClassVar, Self
+from typing import Annotated, ClassVar, Self, cast
 
 import pytest
 from pydantic import (
@@ -69,7 +69,7 @@ class StatefulConversationProvider(ConversationProvider):
 def schema(
     request: pytest.FixtureRequest,
 ) -> type[ModelConversation | DataclassConversation]:
-    return request.param
+    return cast("type[ModelConversation | DataclassConversation]", request.param)
 
 
 def test_construction_validation_assignment_and_serialization(
@@ -208,7 +208,8 @@ def test_transient_fields_reject_expressions_and_stay_out_of_criteria(
             ):
                 schema[name]
         assert schema["name"].field_name == "name"
-        criteria = Criteria[schema]
+        criteria = Criteria.__class_getitem__(schema)
+        assert isinstance(criteria, type) and issubclass(criteria, BaseModel)
         assert "name" in criteria.model_fields
         assert "messages" not in criteria.model_fields
         assert "new_message_index" not in criteria.model_fields

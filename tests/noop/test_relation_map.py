@@ -7,7 +7,7 @@ from typing import Annotated
 import pytest
 from pydantic import ConfigDict, Field, ValidationError
 
-from arcanus.association import RelationMap, RelationMaps
+from arcanus.association import RelationMap, RelationMaps  # type: ignore[ty:deprecated]
 from arcanus.base import BaseTransmuter, Identity
 from tests.transmuters import Catalog, LabeledCatalog, Tag
 
@@ -416,8 +416,8 @@ class TestRelationMapEdgeCases:
 
             id: Annotated[int | None, Identity] = Field(default=None, frozen=True)
             title: str
-            tags: RelationMap[str, Tag] = RelationMaps()
-            labels: RelationMap[str, Tag] = RelationMaps()
+            tags: RelationMap[str, Tag] = RelationMaps()  # type: ignore[ty:deprecated]
+            labels: RelationMap[str, Tag] = RelationMaps()  # type: ignore[ty:deprecated]
 
         cat = MultiCatalog(id=1, title="Test")
         t1 = Tag(id=1, name="a")
@@ -461,7 +461,7 @@ class TestRelationMapLiteralKeys:
         cat = LabeledCatalog(id=1, title="Test")
         t = Tag(id=1, name="x")
         with pytest.raises(ValidationError):
-            cat.tags["java"] = t  # type: ignore[index]
+            cat.tags["java"] = t  # type: ignore[index, ty:invalid-assignment]
 
     def test_valid_literal_key_getitem(self):
         cat = LabeledCatalog(id=1, title="Test")
@@ -471,7 +471,7 @@ class TestRelationMapLiteralKeys:
     def test_invalid_literal_key_getitem_raises(self):
         cat = LabeledCatalog(id=1, title="Test")
         with pytest.raises(ValidationError):
-            cat.tags["java"]  # type: ignore[index]
+            cat.tags["java"]  # type: ignore[index, ty:invalid-argument-type]
 
     def test_valid_literal_key_contains(self):
         cat = LabeledCatalog(id=1, title="Test")
@@ -492,7 +492,7 @@ class TestRelationMapLiteralKeys:
     def test_invalid_literal_key_delitem_raises(self):
         cat = LabeledCatalog(id=1, title="Test")
         with pytest.raises(ValidationError):
-            del cat.tags["java"]  # type: ignore[arg-type]
+            del cat.tags["java"]  # type: ignore[arg-type, ty:invalid-argument-type]
 
     def test_valid_literal_key_get(self):
         cat = LabeledCatalog(id=1, title="Test")
@@ -503,7 +503,7 @@ class TestRelationMapLiteralKeys:
     def test_invalid_literal_key_get_raises(self):
         cat = LabeledCatalog(id=1, title="Test")
         with pytest.raises(ValidationError):
-            cat.tags.get("java")  # type: ignore[arg-type]
+            cat.tags.get("java")  # type: ignore[arg-type, ty:invalid-argument-type]
 
     def test_valid_literal_key_pop(self):
         cat = LabeledCatalog(id=1, title="Test")
@@ -515,7 +515,7 @@ class TestRelationMapLiteralKeys:
     def test_invalid_literal_key_pop_raises(self):
         cat = LabeledCatalog(id=1, title="Test")
         with pytest.raises(ValidationError):
-            cat.tags.pop("java")  # type: ignore[arg-type]
+            cat.tags.pop("java")  # type: ignore[arg-type, ty:invalid-argument-type]
 
     def test_valid_literal_key_setdefault(self):
         cat = LabeledCatalog(id=1, title="Test")
@@ -528,7 +528,7 @@ class TestRelationMapLiteralKeys:
         cat = LabeledCatalog(id=1, title="Test")
         t = Tag(id=1, name="x")
         with pytest.raises(ValidationError):
-            cat.tags.setdefault("java", t)  # type: ignore[arg-type]
+            cat.tags.setdefault("java", t)  # type: ignore[arg-type, ty:no-matching-overload]
 
     def test_all_valid_keys(self):
         cat = LabeledCatalog(id=1, title="Test")
@@ -546,7 +546,7 @@ class TestRelationMapLiteralKeys:
     def test_update_with_invalid_key_raises(self):
         cat = LabeledCatalog(id=1, title="Test")
         with pytest.raises(ValidationError):
-            cat.tags.update({"java": Tag(id=1, name="j")})  # type: ignore[dict-item]
+            cat.tags.update({"java": Tag(id=1, name="j")})  # type: ignore[dict-item, ty:no-matching-overload]
 
     def test_init_with_valid_keys(self):
         t = Tag(id=1, name="py")

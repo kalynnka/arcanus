@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import builtins
 import operator
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Sequence
 from functools import reduce
-from types import TracebackType, UnionType
+from types import GenericAlias, TracebackType, UnionType
 from typing import (
     Annotated,
     Any,
@@ -19,7 +20,7 @@ from typing import (
 )
 from weakref import WeakKeyDictionary
 
-from pydantic import Discriminator, Tag
+from pydantic import Discriminator, Tag, TypeAdapter
 from sqlalchemy import event, exc, inspect, tuple_, util
 from sqlalchemy.engine.interfaces import _CoreAnyExecuteParams, _CoreSingleExecuteParams
 from sqlalchemy.engine.result import Result, ScalarResult
@@ -115,10 +116,11 @@ def discriminated_union_type(
     variants: Sequence[tuple[type[Transmuter], Any]], discriminator_key: str
 ) -> Any:
     tagged_variants = [
-        Annotated[transmuter, Tag(str(identity))] for transmuter, identity in variants
+        Annotated[transmuter, Tag(str(identity))]  # type: ignore[valid-type, ty:invalid-type-form]
+        for transmuter, identity in variants
     ]
     return Annotated[
-        union_type(tagged_variants),
+        union_type(tagged_variants),  # type: ignore[valid-type, ty:invalid-type-form]
         Discriminator(polymorphic_discriminator(discriminator_key)),
     ]
 
@@ -177,7 +179,11 @@ def resolve_statement_entities(statement: Executable) -> list[Any]:
             ):
                 # Bundle types (For example, used by selectinload for pk grouping) return tuple[*]
                 if type is Bundle:
-                    entities.append(tuple[*(e.type.python_type for e in expr.exprs)])
+                    entities.append(
+                        GenericAlias(
+                            tuple, tuple(e.type.python_type for e in expr.exprs)
+                        )
+                    )
                 else:
                     transmuter = active_materia.get().formulars.reverse.get(type)
                     if transmuter:
@@ -194,13 +200,14 @@ def resolve_statement_entities(statement: Executable) -> list[Any]:
                             entities.append(object)
     elif isinstance(statement, (Insert, Update, Delete)) and statement._returning:
         for item in statement._returning:
-            if transmuter := active_materia.get().formulars.reverse.get(
-                item.entity_namespace
+            namespace = item.entity_namespace
+            if isinstance(namespace, builtins.type) and (
+                transmuter := active_materia.get().formulars.reverse.get(namespace)  # type: ignore[arg-type]
             ):
                 entities.append(transmuter)
             else:
                 try:
-                    entities.append(item.type.python_type)  # type: ignore[attr-defined]
+                    entities.append(item.type.python_type)  # type: ignore[attr-defined, ty:missing-union-attribute]
                 except NotImplementedError:
                     # NullType and other types without python_type
                     entities.append(object)
@@ -251,10 +258,15 @@ class Session(SqlalchemySession):
         self._validation_context_manager.__enter__()
         return super().__enter__()
 
-    def __exit__(self, exc_type, exc_value, traceback) -> None:
+    def __exit__(
+        self,
+        type_: type[BaseException] | None,
+        value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         if self._validation_context_manager is not None:
-            self._validation_context_manager.__exit__(exc_type, exc_value, traceback)
-        return super().__exit__(exc_type, exc_value, traceback)
+            self._validation_context_manager.__exit__(type_, value, traceback)
+        return super().__exit__(type_, value, traceback)
 
     def __iter__(self) -> Iterator[object]:
         if not self._validation_context:
@@ -302,7 +314,7 @@ class Session(SqlalchemySession):
         bind_arguments: _BindArguments | None = None,
         _parent_execute_state: Any | None = None,
         _add_event: Any | None = None,
-    ) -> Result[Any]:
+    ) -> Result[Any] | AdaptedResult[Any]:
         result = super().execute(
             statement,
             params,
@@ -327,7 +339,7 @@ class Session(SqlalchemySession):
                 # cached (stale) transmuter — force a re-sync from the fresh row.
                 force_revalidate=isinstance(statement, Update)
                 and bool(statement._returning),
-            )  # pyright: ignore[reportReturnType]
+            )
 
         return result
 
@@ -426,7 +438,7 @@ class Session(SqlalchemySession):
 
     def _save_or_update_state(
         self,
-        state: InstanceState,
+        state: InstanceState[Any],
     ) -> None:
         state._orphaned_outside_of_session = False
         self._save_or_update_impl(state)
@@ -545,9 +557,10 @@ class Session(SqlalchemySession):
         bind_arguments: _BindArguments | None = None,
     ) -> T | None | _O:
         if isinstance(entity, type) and issubclass(entity, Transmuter):
+            provider = active_materia.get().formulars[entity]
             instance = super().get(
                 # sqlalchemy materia requires transumter to have a provider blessed
-                active_materia.get()[entity],  # pyright: ignore[reportArgumentType]
+                provider,
                 ident,
                 options=options,
                 populate_existing=populate_existing,
@@ -558,10 +571,10 @@ class Session(SqlalchemySession):
             )
             if not instance:
                 return None
-            provider = active_materia.get().formulars[entity]
-            return get_cached_adapter(
-                polymorphic_result_type(provider)
-            ).validate_python(instance)
+            adapter = cast(
+                "TypeAdapter[T]", get_cached_adapter(polymorphic_result_type(provider))
+            )
+            return adapter.validate_python(instance)
         else:
             instance = super().get(
                 entity,
@@ -574,7 +587,7 @@ class Session(SqlalchemySession):
                 bind_arguments=bind_arguments,
             )
             if isinstance(instance, Transmuter):
-                return instance.__transmuter_provided__  # pyright: ignore[reportReturnType]
+                return cast("_O | None", instance.__transmuter_provided__)
             return instance
 
     @overload
@@ -704,7 +717,7 @@ class Session(SqlalchemySession):
         *,
         options: Sequence[ORMOption] | None = None,
         execution_options: OrmExecuteOptionsParameter = util.EMPTY_DICT,
-    ) -> list[_T | None]:
+    ) -> builtins.list[_T | None]:
         """Bulk version of Session.get. Each element in idents should be
         exactly the same format as Session.get's ident parameter.
 
@@ -714,8 +727,8 @@ class Session(SqlalchemySession):
         if not idents:
             return []
 
-        mapper = inspect(active_materia.get()[entity])
-        pk_columns = mapper.primary_key  # pyright: ignore[reportOptionalMemberAccess]
+        mapper = inspect(active_materia.get()[entity], raiseerr=True)
+        pk_columns = mapper.primary_key
 
         if len(pk_columns) == 1:
             # Build the WHERE clause based on single or composite PK
@@ -877,8 +890,9 @@ class AsyncSession(SqlalchemyAsyncSession):
         return session
 
     async def __aenter__(self) -> Self:
-        self._validation_context_manager = validation_context(self._validation_context)
-        self._validation_context_manager.__enter__()
+        manager = validation_context(self._validation_context)
+        self._validation_context_manager = manager
+        manager.__enter__()
         await super().__aenter__()
         return self
 
@@ -935,7 +949,7 @@ class AsyncSession(SqlalchemyAsyncSession):
         execution_options: OrmExecuteOptionsParameter = util.EMPTY_DICT,
         bind_arguments: _BindArguments | None = None,
         **kw: Any,
-    ) -> AsyncResult[Any]:
+    ) -> AsyncResult[Any] | AsyncAdaptedResult[Any]:
         """Execute a statement and return a streaming
         :class:`AsyncAdaptedResult` object that adapts rows to transmuter types.
         """
@@ -962,7 +976,7 @@ class AsyncSession(SqlalchemyAsyncSession):
                 result,
                 entities=result.entities,
                 force_revalidate=result._force_revalidate,
-            )  # pyright: ignore[reportReturnType]
+            )
 
         return AsyncResult(result)
 
@@ -1027,7 +1041,7 @@ class AsyncSession(SqlalchemyAsyncSession):
         *,
         options: Sequence[ORMOption] | None = None,
         execution_options: OrmExecuteOptionsParameter = util.EMPTY_DICT,
-    ) -> list[_T | None]:
+    ) -> builtins.list[_T | None]:
         return await util.greenlet_spawn(
             self.transmuter_session.bulk,
             entity,

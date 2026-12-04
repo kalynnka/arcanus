@@ -12,11 +12,62 @@ Tests:
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, event, select, update
 from sqlalchemy.exc import MultipleResultsFound, NoResultFound
+from sqlalchemy.orm import Bundle, ORMExecuteState
 
-from arcanus.materia.sqlalchemy import Session, selectinload
+from arcanus.materia.sqlalchemy import Session, SqlalchemyMateria, selectinload
+from arcanus.materia.sqlalchemy.result import AdaptedResult
+from tests import models
 from tests.transmuters import Author, Book, Category, Publisher
+
+
+def test_bundle_result_preserves_nested_tuple_types(engine: Engine) -> None:
+    with Session(engine) as session:
+        provider = models.Author(name="Bundled author", field="Physics")
+        session.add(provider)
+        session.flush()
+        bundle = Bundle("author", models.Author.id, models.Author.name)
+        result = session.execute(select(bundle).where(models.Author.id == provider.id))
+        assert result.one() == ((provider.id, "Bundled author"),)
+
+
+@pytest.mark.parametrize("raw_column", [False, True])
+def test_returning_native_column_preserves_scalar_type(
+    engine: Engine, raw_column: bool
+) -> None:
+    with SqlalchemyMateria(), Session(engine) as session:
+        provider = models.Author(name="Original name", field="Physics")
+        session.add(provider)
+        session.flush()
+        result = session.execute(
+            update(models.Author)
+            .where(models.Author.id == provider.id)
+            .values(name="Updated name")
+            .returning(
+                models.Author.__table__.c.name if raw_column else models.Author.name
+            )
+        )
+        assert result.scalar_one() == "Updated name"
+
+
+def test_native_get_returns_provider_after_adapted_query(engine: Engine) -> None:
+    with Session(engine) as session:
+        provider = models.Author(name="Native get", field="Physics")
+        session.add(provider)
+        session.flush()
+        identity = provider.id
+        session.expunge_all()
+
+        @event.listens_for(session, "do_orm_execute")
+        def adapt_author_result(state: ORMExecuteState) -> AdaptedResult[tuple[Author]]:
+            return AdaptedResult(state.invoke_statement(), entities=(Author,))
+
+        loaded = session.get(models.Author, identity)
+        assert isinstance(loaded, models.Author)
+        assert loaded.id == identity
+        assert loaded.name == "Native get"
+        assert session.get(models.Author, identity) is loaded
 
 
 class TestResultScalars:

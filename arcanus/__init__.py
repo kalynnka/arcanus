@@ -5,14 +5,14 @@ from arcanus.association import (
     Relation,
     RelationCollection,
     RelationGroupMap,
-    RelationGroupMaps,
+    RelationGroupMaps,  # type: ignore[ty:deprecated]
     RelationMap,
-    RelationMaps,
+    RelationMaps,  # type: ignore[ty:deprecated]
     RelationSet,
     Relationship,
     Relationships,
     TypedRelationMap,
-    TypedRelationMaps,
+    TypedRelationMaps,  # type: ignore[ty:deprecated]
     TypedRelationship,
 )
 from arcanus.base import (

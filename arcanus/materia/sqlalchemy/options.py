@@ -1,4 +1,3 @@
-# pyright: reportIncompatibleMethodOverride=false
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -23,6 +22,8 @@ T2 = TypeVar("T2", bound=Transmuter)
 T3 = TypeVar("T3", bound=Transmuter)
 
 if TYPE_CHECKING:
+    from sqlalchemy.sql._typing import _FromClauseArgument
+
     AliasJoinTarget = JoinTargetRole
 else:
     # The runtime role's fast path skips the alias's clause coercion during joins.
@@ -49,19 +50,19 @@ class TransmuterAlias(
         return self.transmuter._column(name, provider=self.native)
 
     def __clause_element__(self) -> FromClause:
-        return inspect(self.native).__clause_element__()
+        return cast(FromClause, inspect(self.native).__clause_element__())
 
 
 if TYPE_CHECKING:
 
     class LoadOption(_AbstractLoad):
-        @overload
-        def contains_eager(self, attr: Column[Any], **kwargs: Any) -> Self: ...
-
-        @overload
-        def contains_eager(self, attr: NativeLoadAttribute, **kwargs: Any) -> Self: ...
-
-        def contains_eager(self, attr: LoadAttribute, **kwargs: Any) -> Self: ...
+        def contains_eager(
+            self,
+            attr: LoadAttribute,
+            alias: _FromClauseArgument | None = None,
+            _is_chain: bool = False,
+            _propagate_to_loaders: bool = False,
+        ) -> Self: ...
 
         @overload
         def defaultload(self, attr: Column[Any]) -> Self: ...
@@ -79,13 +80,9 @@ if TYPE_CHECKING:
 
         def defer(self, key: LoadAttribute, raiseload: bool = False) -> Self: ...
 
-        @overload
-        def joinedload(self, attr: Column[Any], **kwargs: Any) -> Self: ...
-
-        @overload
-        def joinedload(self, attr: NativeLoadAttribute, **kwargs: Any) -> Self: ...
-
-        def joinedload(self, attr: LoadAttribute, **kwargs: Any) -> Self: ...
+        def joinedload(
+            self, attr: LoadAttribute, innerjoin: bool | None = None
+        ) -> Self: ...
 
         @overload
         def lazyload(self, attr: Column[Any]) -> Self: ...
@@ -110,13 +107,7 @@ if TYPE_CHECKING:
 
         def noload(self, attr: LoadAttribute) -> Self: ...
 
-        @overload
-        def raiseload(self, attr: Column[Any], **kwargs: Any) -> Self: ...
-
-        @overload
-        def raiseload(self, attr: NativeLoadAttribute, **kwargs: Any) -> Self: ...
-
-        def raiseload(self, attr: LoadAttribute, **kwargs: Any) -> Self: ...
+        def raiseload(self, attr: LoadAttribute, sql_only: bool = False) -> Self: ...
 
         @overload
         def selectinload(
@@ -472,20 +463,17 @@ def with_polymorphic(
     native_polymorphic_on = (
         polymorphic_on() if isinstance(polymorphic_on, Column) else polymorphic_on
     )
-    return cast(
-        AliasedClass[Any],
-        orm.with_polymorphic(
-            base_provider,
-            class_providers,
-            selectable=selectable,
-            flat=flat,
-            polymorphic_on=native_polymorphic_on,
-            aliased=aliased,
-            innerjoin=innerjoin,
-            adapt_on_names=adapt_on_names,
-            name=name,
-            _use_mapper_path=_use_mapper_path,
-        ),
+    return orm.with_polymorphic(
+        base_provider,
+        class_providers,
+        selectable=selectable,
+        flat=flat,
+        polymorphic_on=native_polymorphic_on,
+        aliased=aliased,
+        innerjoin=innerjoin,
+        adapt_on_names=adapt_on_names,
+        name=name,
+        _use_mapper_path=_use_mapper_path,
     )
 
 

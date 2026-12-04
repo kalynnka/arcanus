@@ -234,7 +234,9 @@ class SqlalchemyMateria(BaseMateria):
         return loaded
 
     @staticmethod
-    def transmuter_before_construct(transmuter_type: type[T], materia: object) -> dict:
+    def transmuter_before_construct(
+        transmuter_type: type[T], materia: object
+    ) -> dict[str, Any]:
         # inspector: InstanceState = inspect(materia)
 
         # Get all loaded attributes from sqlalchemy orm instance
@@ -265,7 +267,7 @@ class SqlalchemyMateria(BaseMateria):
 
         return data
 
-    def load_association(self, association: Association):
+    def load_association(self, association: Association[Any]):
         if not association.__instance__:
             raise RuntimeError(
                 f"The relation '{association.field_name}' is not yet prepared with an owner instance."
@@ -288,7 +290,7 @@ class SqlalchemyMateria(BaseMateria):
                     association.__backing_attr__ = target_rel
 
                     mapper = inspect(cast(Inspectable[Mapper[Any]], orm_class))
-                    proxy_descriptor: AssociationProxy
+                    proxy_descriptor: AssociationProxy[Any]
                     proxy_descriptor = mapper.all_orm_descriptors[used_name]  # type: ignore
                     value_attr = proxy_descriptor.value_attr
 
@@ -310,10 +312,10 @@ class SqlalchemyMateria(BaseMateria):
                 f"""Failed to load relation '{association.field_name}' of {association.__instance__.__class__.__name__} for the relation's loading strategy is set to 'raise' in sqlalchemy. Specify the relationship with selectinload in statement options or change the loading strategy to 'select' or 'selectin' instead."""
             ) from invalid_request_error
 
-    def aload_association(self, association: Association) -> Any:
+    def aload_association(self, association: Association[Any]) -> Any:
         return greenlet_spawn(self.load_association, association)
 
-    def association_loaded(self, association: Association) -> bool:
+    def association_loaded(self, association: Association[Any]) -> bool:
         owner = association.__instance_provider__
         if owner is None:
             return True
