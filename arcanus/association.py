@@ -47,7 +47,6 @@ Optional_T = TypeVar("Optional_T", bound="Transmuter | None")
 
 P = ParamSpec("P")
 R = TypeVar("R")
-AM = TypeVar("AM", bound="Association[Any]")
 
 
 @final
@@ -268,11 +267,10 @@ class Association(Generic[A]):
         return self.__validator__.validate_python(value)
 
     @staticmethod
-    def ensure_mutable(
-        func: Callable[Concatenate[AM, P], R],
-    ) -> Callable[Concatenate[AM, P], R]:
+    def ensure_mutable(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
-        def wrapper(self: AM, *args: P.args, **kwargs: P.kwargs) -> R:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            self = cast("Association[A]", args[0])
             if self.field_info.frozen:
                 raise ValidationError.from_exception_data(
                     type(self.__instance__).__name__
@@ -286,7 +284,7 @@ class Association(Generic[A]):
                         }
                     ],
                 )
-            return func(self, *args, **kwargs)
+            return func(*args, **kwargs)
 
         return wrapper
 
@@ -935,13 +933,12 @@ class RelationSet(set[T], Association[T]):
             self.__payloads__.clear()
 
     @staticmethod
-    def ensure_loaded(
-        func: Callable[Concatenate[RelationSet[T], P], R],
-    ) -> Callable[Concatenate[RelationSet[T], P], R]:
+    def ensure_loaded(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
-        def wrapper(self: RelationSet[T], *args: P.args, **kwargs: P.kwargs) -> R:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            self = cast("RelationSet[T]", args[0])
             self._load()
-            return func(self, *args, **kwargs)
+            return func(*args, **kwargs)
 
         return wrapper
 
@@ -1226,7 +1223,7 @@ class RelationSet(set[T], Association[T]):
 
     @ensure_loaded
     def __xor__(self, other: AbstractSet[D]) -> set[T | D]:
-        return super().__xor__(other)
+        return super().symmetric_difference(other)
 
     @ensure_loaded
     @Association.ensure_mutable
@@ -1424,13 +1421,12 @@ class RelationMap(dict[K, T], Association[T]):
             self.__payloads__.clear()
 
     @staticmethod
-    def ensure_loaded(
-        func: Callable[Concatenate[RelationMap[K, T], P], R],
-    ) -> Callable[Concatenate[RelationMap[K, T], P], R]:
+    def ensure_loaded(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
-        def wrapper(self: RelationMap[K, T], *args: P.args, **kwargs: P.kwargs) -> R:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            self = cast("RelationMap[K, T]", args[0])
             self._load()
-            return func(self, *args, **kwargs)
+            return func(*args, **kwargs)
 
         return wrapper
 
@@ -1575,7 +1571,7 @@ class RelationMap(dict[K, T], Association[T]):
 
     @ensure_loaded
     def __or__(self, other: Mapping[K2, D]) -> dict[K | K2, T | D]:
-        return dict.__or__(self.copy(), dict(other))
+        return self.copy() | dict(other)
 
     @ensure_loaded
     @Association.ensure_mutable
@@ -1915,15 +1911,12 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
                 super().__setitem__(key, list(values))
 
     @staticmethod
-    def ensure_loaded(
-        func: Callable[Concatenate[RelationGroupMap[K, T], P], R],
-    ) -> Callable[Concatenate[RelationGroupMap[K, T], P], R]:
+    def ensure_loaded(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
-        def wrapper(
-            self: RelationGroupMap[K, T], *args: P.args, **kwargs: P.kwargs
-        ) -> R:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            self = cast("RelationGroupMap[K, T]", args[0])
             self._load()
-            return func(self, *args, **kwargs)
+            return func(*args, **kwargs)
 
         return wrapper
 
@@ -2075,7 +2068,7 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
 
     @ensure_loaded
     def __or__(self, other: Mapping[K2, D]) -> dict[K | K2, list[T] | D]:
-        return dict.__or__(self.copy(), dict(other))
+        return self.copy() | dict(other)
 
     @ensure_loaded
     @Association.ensure_mutable
@@ -2471,13 +2464,12 @@ class TypedRelationMap(dict, Association[TD]):
             self.__payloads__.clear()
 
     @staticmethod
-    def ensure_loaded(
-        func: Callable[Concatenate[TypedRelationMap, P], R],
-    ) -> Callable[Concatenate[TypedRelationMap, P], R]:
+    def ensure_loaded(func: Callable[P, R]) -> Callable[P, R]:
         @wraps(func)
-        def wrapper(self: TypedRelationMap, *args: P.args, **kwargs: P.kwargs) -> R:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            self = cast("TypedRelationMap[TD]", args[0])
             self._load()
-            return func(self, *args, **kwargs)
+            return func(*args, **kwargs)
 
         return wrapper
 

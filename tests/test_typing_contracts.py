@@ -82,6 +82,10 @@ def test_heterogeneous_set_operations() -> None:
     collections.items.add(item)
     assert assert_type(collections.items.union([1]), set[Item | int]) == {item, 1}
     assert assert_type(collections.items | frozenset({1}), set[Item | int]) == {item, 1}
+    assert assert_type(collections.items ^ {1: None}.keys(), set[Item | int]) == {
+        item,
+        1,
+    }
     assert collections.items <= frozenset({item})
     collections.items.discard("absent")
     collections.items.difference_update([1])
@@ -125,14 +129,18 @@ def test_set_discard_synchronizes_provider(equal_foreign_value: bool) -> None:
     assert provider.items == {other_provider}
 
 
-def test_mapping_protocol_and_default_types() -> None:
+@pytest.mark.parametrize("default", [0, 1])
+def test_mapping_protocol_and_default_types(default: int) -> None:
     collections = Collections()
     item = Item(name="item")
     values = KeysOnly({"item": item})
     collections.mapping.update(values)
     collections.mapping |= values
+    assert_type(collections.mapping, RelationMap[str, Item])
     assert assert_type(collections.mapping.get("item", item), Item) is item
-    assert assert_type(collections.mapping.get("missing", 1), Item | int) == 1
+    assert (
+        assert_type(collections.mapping.get("missing", default), Item | int) == default
+    )
     assert assert_type(collections.mapping.get("missing"), Item | None) is None
     assert assert_type(
         collections.mapping | {1: "value"}, dict[str | int, Item | str]
@@ -142,8 +150,15 @@ def test_mapping_protocol_and_default_types() -> None:
     }
     collections.groups.update(KeysOnly({"item": [item]}))
     collections.groups |= KeysOnly({"other": [item]})
+    assert_type(collections.groups, RelationGroupMap[str, Item])
     assert assert_type(collections.groups.get("item", []), list[Item]) == [item]
-    assert assert_type(collections.groups.get("missing", 1), list[Item] | int) == 1
+    assert (
+        assert_type(collections.groups.get("missing", default), list[Item] | int)
+        == default
+    )
+    assert assert_type(
+        collections.groups | {1: "value"}, dict[str | int, list[Item] | str]
+    ) == {"item": [item], "other": [item], 1: "value"}
     assert collections.groups.setdefault("empty", None) == []
     assert collections.mapping.setdefault("empty", None) is None
 

@@ -125,7 +125,27 @@ def test_frozen_association_mutators_are_rejected() -> None:
     assert container.unique_items == {tag}
 
     with pytest.raises(ValidationError, match="frozen"):
+        container.unique_items |= {extra}
+    assert container.unique_items == {tag}
+
+    with pytest.raises(ValidationError, match="frozen"):
+        container.unique_items &= set()
+    assert container.unique_items == {tag}
+
+    with pytest.raises(ValidationError, match="frozen"):
+        container.unique_items -= {tag}
+    assert container.unique_items == {tag}
+
+    with pytest.raises(ValidationError, match="frozen"):
+        container.unique_items ^= {extra}
+    assert container.unique_items == {tag}
+
+    with pytest.raises(ValidationError, match="frozen"):
         container.mapped.update({"extra": extra})
+    assert container.mapped == {"main": tag}
+
+    with pytest.raises(ValidationError, match="frozen"):
+        container.mapped |= {"extra": extra}
     assert container.mapped == {"main": tag}
 
     with pytest.raises(ValidationError, match="frozen"):
@@ -133,5 +153,13 @@ def test_frozen_association_mutators_are_rejected() -> None:
     assert container.grouped == {"group": [tag]}
 
     with pytest.raises(ValidationError, match="frozen"):
+        container.grouped |= {"group": [extra]}
+    assert container.grouped == {"group": [tag]}
+
+    with pytest.raises(ValidationError, match="frozen"):
         container.typed.update({"secondary": extra})
+    assert container.typed == {"primary": tag}
+
+    with pytest.raises(ValidationError, match="frozen"):
+        container.typed |= {"primary": extra}
     assert container.typed == {"primary": tag}
