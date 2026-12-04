@@ -4,9 +4,9 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 import pytest
-from pydantic import UUID7, Field, ValidationError
+from pydantic import UUID7, BaseModel, ConfigDict, Field, ValidationError
 
-from arcanus import BaseTransmuter, Transmuter
+from arcanus import BaseTransmuter, Identity, Transmuter
 from arcanus.dataclass import dataclass
 
 
@@ -50,3 +50,202 @@ def test_update_preserves_constraints_inside_nullable_fields(
     assert schema.__pydantic_fields__["run_id"].is_required()
     with pytest.raises(ValidationError, match="UUID version 7 expected"):
         schema.Create(run_id=uuid4())
+
+
+class NamedBase(BaseTransmuter):
+    model_config = ConfigDict(from_attributes=True, validate_assignment=True)
+    name: str
+
+
+class ProjectMetadata(NamedBase):
+    description: str | None = None
+
+
+class Project(ProjectMetadata):
+    enabled: bool = True
+
+
+class UnrelatedSchema(BaseTransmuter):
+    model_config = ConfigDict(from_attributes=True)
+    name: str
+    description: str | None = None
+
+
+@dataclass(config=ConfigDict(from_attributes=True, validate_assignment=True))
+class DataclassProject(Transmuter):
+    name: str
+    description: str | None = None
+    enabled: bool = True
+
+
+class PlainMetadata(BaseTransmuter):
+    model_config = ConfigDict(validate_assignment=True)
+    name: str
+    description: str | None = None
+
+
+class PlainProject(PlainMetadata):
+    enabled: bool = True
+
+
+@pytest.mark.parametrize(
+    ("target_cls", "update_source"),
+    [
+        (Project, Project),
+        (Project, ProjectMetadata),
+        (DataclassProject, DataclassProject),
+        (PlainProject, PlainProject),
+        (PlainProject, PlainMetadata),
+    ],
+)
+def test_absorb_preserves_partial_update_semantics(
+    target_cls: type[Project | DataclassProject | PlainProject],
+    update_source: type[
+        Project | ProjectMetadata | DataclassProject | PlainProject | PlainMetadata
+    ],
+) -> None:
+    update_cls = update_source.Update
+
+    project = target_cls(name="original", description="keep")
+    returned = project.absorb(update_cls(name="renamed"))
+    assert returned is project
+    assert project.name == "renamed"
+    assert project.description == "keep"
+    assert project.enabled is True
+
+    project = target_cls(name="original", description="keep")
+    project.absorb(update_cls(description="updated"))
+    assert project.name == "original"
+    assert project.description == "updated"
+    assert project.enabled is True
+
+    project = target_cls(name="original", description="keep")
+    project.absorb(update_cls(description=None))
+    assert project.name == "original"
+    assert project.description is None
+    assert project.enabled is True
+
+    project = target_cls(name="original", description="keep")
+    project.absorb(update_cls())
+    assert project.name == "original"
+    assert project.description == "keep"
+    assert project.enabled is True
+
+    project = target_cls(name="original", description="keep")
+    with pytest.raises(ValidationError):
+        project.absorb(update_cls(name=None))
+    assert project.name == "original"
+    assert project.description == "keep"
+
+
+def test_absorb_accepts_ancestor_update_model() -> None:
+    project = Project(name="original", description="keep")
+    project.absorb(NamedBase.Update(name="renamed"))
+    assert project.name == "renamed"
+    assert project.description == "keep"
+    assert project.enabled is True
+
+    project.absorb(NamedBase.Update())
+    assert project.name == "renamed"
+    assert project.description == "keep"
+
+
+def test_absorb_parent_update_uses_target_validation_and_immutable_fields() -> None:
+    class LooseBase(BaseTransmuter):
+        model_config = ConfigDict(from_attributes=True)
+        id: int
+        code: str
+        name: str
+        count: int
+
+    class ProtectedTarget(LooseBase):
+        model_config = ConfigDict(from_attributes=True, validate_assignment=True)
+        id: Annotated[int, Identity] = Field(frozen=True)
+        code: str = Field(frozen=True)
+        count: Annotated[int, Field(gt=0)] = 1
+
+    target = ProtectedTarget(id=1, code="immutable", name="original", count=5)
+    target.absorb(LooseBase.Update(id=999, code="changed", name="renamed"))
+    assert target.id == 1
+    assert target.code == "immutable"
+    assert target.name == "renamed"
+    assert target.count == 5
+
+    with pytest.raises(ValidationError, match="greater than 0"):
+        target.absorb(LooseBase.Update(count=0))
+    assert target.count == 5
+
+    class ForbidExtraTarget(LooseBase):
+        model_config = ConfigDict(
+            from_attributes=True, validate_assignment=True, extra="forbid"
+        )
+        code: str = Field(frozen=True)
+        description: str | None = None
+
+    forbid_target = ForbidExtraTarget(
+        id=1, code="immutable", name="original", count=5, description="keep"
+    )
+    forbid_target.absorb(LooseBase.Update(name="renamed"))
+    assert forbid_target.code == "immutable"
+    assert forbid_target.name == "renamed"
+    assert forbid_target.description == "keep"
+
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        forbid_target.absorb(LooseBase.Update(code="changed"))
+    assert forbid_target.code == "immutable"
+
+    class AllowExtraTarget(LooseBase):
+        model_config = ConfigDict(
+            from_attributes=True, validate_assignment=True, extra="allow"
+        )
+        code: str = Field(frozen=True)
+
+    allow_target = AllowExtraTarget(id=1, code="immutable", name="original", count=5)
+    with pytest.raises(ValidationError, match="frozen_field"):
+        allow_target.absorb(LooseBase.Update(code="changed"))
+    assert allow_target.code == "immutable"
+
+
+def test_absorb_parent_update_preserves_aliased_fields() -> None:
+    class AliasedMetadata(BaseTransmuter):
+        model_config = ConfigDict(from_attributes=True, validate_assignment=True)
+        name: str = Field(alias="displayName")
+        description: str | None = Field(default=None, alias="desc")
+
+    class AliasedProject(AliasedMetadata):
+        enabled: bool = True
+
+    project = AliasedProject.model_validate({"displayName": "original", "desc": "keep"})
+    project.absorb(AliasedMetadata.Update.model_validate({"displayName": "renamed"}))
+    assert project.name == "renamed"
+    assert project.description == "keep"
+    assert project.enabled is True
+
+
+def test_absorb_rejects_non_parent_and_non_update_models() -> None:
+    class PlainPatch(BaseModel):
+        name: str | None = None
+        description: str | None = None
+
+    class SubclassedUpdate(ProjectMetadata.Update):
+        pass
+
+    project = Project(name="original", description="keep")
+    metadata = ProjectMetadata(name="original", description="keep")
+
+    for invalid in (
+        UnrelatedSchema.Update(name="renamed"),
+        ProjectMetadata.Create(name="renamed"),
+        PlainPatch(name="renamed"),
+        SubclassedUpdate.model_validate({"name": "renamed"}),
+    ):
+        with pytest.raises(TypeError, match="Project.absorb\\(\\) expects"):
+            project.absorb(invalid)
+
+    with pytest.raises(TypeError, match="ProjectMetadata.absorb\\(\\) expects"):
+        metadata.absorb(Project.Update(name="renamed"))
+
+    assert project.name == "original"
+    assert project.description == "keep"
+    assert metadata.name == "original"
+    assert metadata.description == "keep"

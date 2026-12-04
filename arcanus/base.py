@@ -495,11 +495,35 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
 
     def absorb(self, update_partial: BaseModel) -> Self:
         """Update the instance using the Update partial model."""
-        partial = (
-            type(self)
-            .Update.model_validate(update_partial)
-            .model_dump(exclude_unset=True)
-        )
+        cls = type(self)
+        update_model = cls.Update
+        if type(update_partial) is update_model:
+            validated_update = update_model.model_validate(update_partial)
+        else:
+            update_type = type(update_partial)
+            if not (
+                isinstance(update_partial, BaseModel)
+                and any(
+                    base.__transmuter_update_model__ is update_type
+                    for base in cls.__mro__[1:]
+                    if isinstance(base, TransmuterMetaclass)
+                )
+            ):
+                raise TypeError(
+                    f"{cls.__name__}.absorb() expects {update_model.__name__} or a "
+                    f"parent transmuter's Update model, got {update_type.__name__}"
+                )
+            # Preserve the source model's model_fields_set so from_attributes
+            # validation does not materialize omitted defaults as explicit updates.
+            values = update_partial.__dict__
+            extra = update_partial.__pydantic_extra__ or {}
+            payload = {
+                name: values[name] if name in values else extra[name]
+                for name in update_partial.model_fields_set
+                if name in values or name in extra
+            }
+            validated_update = update_model.model_validate(payload, by_name=True)
+        partial = validated_update.model_dump(exclude_unset=True)
         for key, value in partial.items():
             setattr(self, key, value)
         return self
