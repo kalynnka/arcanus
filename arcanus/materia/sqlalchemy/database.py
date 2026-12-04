@@ -214,7 +214,7 @@ def resolve_statement_entities(statement: Executable) -> list[Any]:
             formulars = active_materia.get().formulars.reverse
             transmuter = (
                 formulars[cast("type[TransmuterProxied]", namespace)]
-                if namespace in formulars
+                if isinstance(namespace, builtins.type) and namespace in formulars
                 else None
             )
             if transmuter:

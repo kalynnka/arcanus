@@ -27,6 +27,7 @@ from arcanus.association import (
 )
 from arcanus.base import (
     BaseTransmuter,
+    Transmuter,
     TransmuterProxied,
     TransmuterProxiedMixin,
     validated,
@@ -36,7 +37,12 @@ from arcanus.criteria import Ordering
 from arcanus.dataclass import make_transmuter_dataclass
 from arcanus.materia.base import BidirectonDict
 from arcanus.materia.redis import AsyncRedis, Redis, RedisMateria
-from arcanus.materia.sqlalchemy import AsyncSession, Session, defaultload
+from arcanus.materia.sqlalchemy import (
+    AsyncSession,
+    Session,
+    SqlalchemyMateria,
+    defaultload,
+)
 from arcanus.materia.sqlalchemy.collections import KeyFuncListDict
 from arcanus.materia.sqlalchemy.options import LoadOption
 from arcanus.materia.sqlalchemy.result import AdaptedResult, AsyncAdaptedResult
@@ -98,6 +104,16 @@ def test_transmuter_specializes_multiple_types_and_forward_references() -> None:
     assert Pair["int", "str"].model_validate(
         {"key": "2", "value": "value"}
     ).model_dump() == {"key": 2, "value": "value"}
+
+
+def test_dataclass_transmuter_rejects_generic_specialization() -> None:
+    @pydantic_dataclass
+    class Record(Transmuter):
+        count: int
+
+    generated = make_transmuter_dataclass(Record)
+    with pytest.raises(TypeError, match="Record is not a generic Pydantic model"):
+        generated.__class_getitem__(int)
 
 
 def test_update_preserves_forward_references_and_none_fields() -> None:
@@ -170,6 +186,41 @@ def test_collection_bless_preserves_validated_iterables() -> None:
     assert collections.groups.bless_value(item) is item
 
 
+def test_association_bless_validates_dictionary_payloads() -> None:
+    collections = Collections()
+    items = collections.items.bless([{"name": "item"}])
+    assert {item.name for item in items} == {"item"}
+    assert collections.mapping.bless_value({"name": "mapped"}).name == "mapped"
+    assert collections.groups.bless_value({"name": "grouped"}).name == "grouped"
+    with pytest.raises(ValidationError):
+        collections.items.bless([{"name": 1}])
+    with pytest.raises(ValidationError):
+        collections.mapping.bless_value({"name": 1})
+    with pytest.raises(ValidationError):
+        collections.groups.bless_value({"name": 1})
+
+
+def test_construct_prepares_explicit_associations_when_narrowing() -> None:
+    class Child(Collections):
+        label: str = "child"
+
+    with SqlalchemyMateria():
+        item = Item(name="item")
+        sequence = RelationCollection([item])
+        parent = Collections.model_construct(sequence=sequence)
+        assert sequence.__instance__ is parent
+        assert sequence.field_name == "sequence"
+        assert list(sequence) == [item]
+
+        child_sequence = RelationCollection([item])
+        child = Child.model_construct(data=parent, sequence=child_sequence)
+        assert child_sequence.__instance__ is child
+        assert child_sequence.field_name == "sequence"
+        assert list(child_sequence) == [item]
+        assert child.label == "child"
+        assert sequence.__instance__ is parent
+
+
 def test_group_map_update_validates_keyword_keys() -> None:
     class Numbered(BaseTransmuter):
         groups: RelationGroupMap[int, Item] = GroupedRelationship()
@@ -178,6 +229,9 @@ def test_group_map_update_validates_keyword_keys() -> None:
     item = Item(name="item")
     numbered.groups.update(KeysOnly({1: [item]}), **{"2": [item]})
     assert numbered.groups == {1: [item], 2: [item]}
+    assert numbered.groups.bless_key("2") == 2
+    with pytest.raises(ValidationError):
+        numbered.groups.bless_key("invalid")
 
 
 def test_deferred_association_copy_preserves_sentinel() -> None:
@@ -205,6 +259,9 @@ def test_dataclass_factory_preserves_class_type() -> None:
     assert_type(instance, Record)
     assert instance.count == 3
     assert issubclass(generated, Record)
+    assert make_transmuter_dataclass(generated) is generated
+    with pytest.raises(TypeError, match="not a pydantic dataclass"):
+        make_transmuter_dataclass(Item)
 
 
 def test_collection_extend_validates_dictionary_inputs() -> None:
@@ -388,6 +445,36 @@ def test_mapping_result_wraps_native_result() -> None:
     ]
     mapping.close()
     assert source.closed and result.closed and mapping.closed
+
+
+def test_frozen_result_preserves_tuple_adaptation_and_replay() -> None:
+    source = IteratorResult(
+        SimpleResultMetaData(["number", "name"]), iter([("1", "first")])
+    )
+    frozen = AdaptedResult(source, entities=(int, str)).freeze()
+    assert frozen.adapter.validate_python(["2", "second"]) == (2, "second")
+    assert frozen().all() == [(1, "first")]
+    assert frozen().all() == [(1, "first")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mappings", [False, True])
+async def test_async_result_adapts_tuple_values(mappings: bool) -> None:
+    source = IteratorResult(
+        SimpleResultMetaData(["number", "item"]),
+        iter([("1", {"name": "first"})]),
+    )
+    result = AsyncAdaptedResult(source, entities=(int, Item))
+    if mappings:
+        row = await result.mappings().one()
+        assert row["number"] == 1
+        assert isinstance(row["item"], Item)
+        assert row["item"].name == "first"
+    else:
+        number, item = await result.one()
+        assert number == 1
+        assert isinstance(item, Item)
+        assert item.name == "first"
 
 
 @pytest.mark.parametrize("force_revalidate", [False, True])

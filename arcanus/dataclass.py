@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
+from dataclasses import is_dataclass
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -199,17 +200,19 @@ def make_transmuter_dataclass(cls: type[_T]) -> type[_T]:
     deferred and automatically retried when subsequent transmuters are
     created.
     """
+    # Already a completed transmuter — return as-is
+    if (
+        isinstance(cls, TransmuterMetaclass)
+        and is_dataclass(cls)
+        and cls.__transmuter_complete__
+    ):
+        return cast("type[_T]", cls)
+
     if not is_pydantic_dataclass(cls):
         raise TypeError(
             f"{cls.__qualname__} is not a pydantic dataclass. "
             f"Apply @pydantic.dataclasses.dataclass first."
         )
-
-    # Already a completed transmuter — return as-is
-    if isinstance(cls, TransmuterMetaclass) and getattr(
-        cls, "__transmuter_complete__", False
-    ):
-        return cast("type[_T]", cls)
 
     # Create a subclass that mixes in the transmuter mixin.
     # TransmuterMetaclass.__new__ takes the dataclass path (type.__new__)
