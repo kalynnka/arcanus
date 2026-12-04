@@ -31,10 +31,12 @@ from arcanus.base import (
     TransmuterProxiedMixin,
     validated,
 )
+from arcanus.criteria import Ordering
 from arcanus.dataclass import make_transmuter_dataclass
 from arcanus.materia.base import BidirectonDict
 from arcanus.materia.redis import AsyncRedis, Redis, RedisMateria
-from arcanus.materia.sqlalchemy import AsyncSession, Session
+from arcanus.materia.sqlalchemy import AsyncSession, Session, defaultload
+from arcanus.materia.sqlalchemy.options import LoadOption
 from arcanus.materia.sqlalchemy.result import AdaptedResult, AsyncAdaptedResult
 from tests import models, transmuters
 
@@ -274,6 +276,40 @@ def test_native_relationship_loading() -> None:
     with Session() as session:
         session.enable_relationship_loading(provider)
         assert inspect(provider).session is session
+
+
+def test_loader_options_accept_native_positional_arguments() -> None:
+    with transmuters.sqlalchemy_materia:
+        option = defaultload(transmuters.Book["author"])
+        for attr in (transmuters.Author["books"], models.Author.books):
+            assert isinstance(
+                assert_type(option.joinedload(attr, True), LoadOption), LoadOption
+            )
+            assert isinstance(
+                assert_type(option.raiseload(attr, True), LoadOption), LoadOption
+            )
+            assert isinstance(
+                assert_type(
+                    option.contains_eager(attr, models.Book.__table__, False, True),
+                    LoadOption,
+                ),
+                LoadOption,
+            )
+
+
+def test_session_exit_accepts_native_keyword_arguments() -> None:
+    context = validated.get()
+    session = Session()
+    session.__enter__()
+    try:
+        assert validated.get() is not context
+    finally:
+        session.__exit__(type_=None, value=None, traceback=None)
+    assert validated.get() is context
+
+
+def test_ordering_accepts_pydantic_generic_keyword() -> None:
+    assert Ordering.__class_getitem__(typevar_values=Item) is Ordering[Item]
 
 
 def test_transmuter_relationship_loading_registers_validation_context() -> None:

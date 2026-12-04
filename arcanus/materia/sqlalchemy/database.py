@@ -20,7 +20,7 @@ from typing import (
 )
 from weakref import WeakKeyDictionary
 
-from pydantic import Discriminator, Tag
+from pydantic import Discriminator, Tag, TypeAdapter
 from sqlalchemy import event, exc, inspect, tuple_, util
 from sqlalchemy.engine.interfaces import _CoreAnyExecuteParams, _CoreSingleExecuteParams
 from sqlalchemy.engine.result import Result, ScalarResult
@@ -261,10 +261,15 @@ class Session(SqlalchemySession):
         self._validation_context_manager.__enter__()
         return super().__enter__()
 
-    def __exit__(self, exc_type, exc_value, traceback) -> None:
+    def __exit__(
+        self,
+        type_: type[BaseException] | None,
+        value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         if self._validation_context_manager is not None:
-            self._validation_context_manager.__exit__(exc_type, exc_value, traceback)
-        return super().__exit__(exc_type, exc_value, traceback)
+            self._validation_context_manager.__exit__(type_, value, traceback)
+        return super().__exit__(type_, value, traceback)
 
     def __iter__(self) -> Iterator[object]:
         if not self._validation_context:
@@ -555,9 +560,10 @@ class Session(SqlalchemySession):
         bind_arguments: _BindArguments | None = None,
     ) -> T | None | _O:
         if isinstance(entity, type) and issubclass(entity, Transmuter):
+            provider = active_materia.get().formulars[entity]
             instance = super().get(
                 # sqlalchemy materia requires transumter to have a provider blessed
-                active_materia.get()[entity],  # pyright: ignore[reportArgumentType]
+                provider,
                 ident,
                 options=options,
                 populate_existing=populate_existing,
@@ -568,10 +574,10 @@ class Session(SqlalchemySession):
             )
             if not instance:
                 return None
-            provider = active_materia.get().formulars[entity]
-            return get_cached_adapter(
-                polymorphic_result_type(provider)
-            ).validate_python(instance)
+            adapter = cast(
+                "TypeAdapter[T]", get_cached_adapter(polymorphic_result_type(provider))
+            )
+            return adapter.validate_python(instance)
         else:
             instance = super().get(
                 entity,
@@ -584,7 +590,7 @@ class Session(SqlalchemySession):
                 bind_arguments=bind_arguments,
             )
             if isinstance(instance, Transmuter):
-                return instance.__transmuter_provided__  # pyright: ignore[reportReturnType]
+                return cast("_O | None", instance.__transmuter_provided__)
             return instance
 
     @overload

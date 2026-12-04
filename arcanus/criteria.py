@@ -260,20 +260,23 @@ class ModelGeneric(BaseModel, Generic[P]):
                 meta, ns, kwds = prepare_class(model_name, bases)
                 namespace.update(ns)
                 namespace.update(fields)
-                submodel = meta(
-                    model_name,
-                    bases,
-                    namespace,
-                    __pydantic_generic_metadata__={
-                        "origin": origin,
-                        "args": args,
-                        "parameters": params,
-                    },
-                    __pydantic_reset_parent_namespace__=False,
-                    **kwds,
+                submodel = cast(
+                    "type[ModelGeneric[P]]",
+                    meta(
+                        model_name,
+                        bases,
+                        namespace,
+                        __pydantic_generic_metadata__={
+                            "origin": origin,
+                            "args": args,
+                            "parameters": params,
+                        },
+                        __pydantic_reset_parent_namespace__=False,
+                        **kwds,
+                    ),
                 )
                 if generic_model is not None:
-                    cast(Any, submodel).generic_model = generic_model
+                    submodel.generic_model = generic_model
 
                 _model_module, called_globally = _get_caller_frame_info(depth=2)
                 if called_globally:
@@ -384,10 +387,7 @@ class ScalarCriteria(ModelGeneric[P]):
                     annotation = object
             if isinstance(annotation, type) and annotation in cls.criteria_type_mapping:
                 criteria_value_type = cast(CriteriaValueType, annotation)
-                criteria_type = cast(
-                    type[BaseCriteria[Any]],
-                    cls.criteria_type_mapping[criteria_value_type],
-                )
+                criteria_type = cls.criteria_type_mapping[criteria_value_type]
                 scalar_fields[name] = (
                     criteria_type | None,
                     Field(default=None),
@@ -466,10 +466,7 @@ class ScalarCriteria(ModelGeneric[P]):
                     annotation = object
             if isinstance(annotation, type) and annotation in cls.criteria_type_mapping:
                 criteria_value_type = cast(CriteriaValueType, annotation)
-                criteria_type = cast(
-                    type[BaseCriteria[Any]],
-                    cls.criteria_type_mapping[criteria_value_type],
-                )
+                criteria_type = cls.criteria_type_mapping[criteria_value_type]
                 scalar_examples[name] = criteria_example(
                     criteria_type, example_value(criteria_value_type)
                 )
@@ -690,18 +687,16 @@ class Ordering(RootModel[tuple[str, ...]], Generic[P]):
     ] = {}
 
     def __class_getitem__(
-        cls, generic_model: object | tuple[object, ...]
+        cls, typevar_values: object | tuple[object, ...]
     ) -> type[BaseModel] | _forward_ref.PydanticRecursiveRef:
+        generic_model = typevar_values
         if isinstance(generic_model, tuple):
             if len(generic_model) != 1:
                 raise TypeError(f"{cls.__name__} expects exactly one generic model")
             generic_model = generic_model[0]
 
         if not isinstance(generic_model, type):
-            return cast(
-                type[BaseModel] | _forward_ref.PydanticRecursiveRef,
-                super().__class_getitem__(cast(Any, generic_model)),
-            )
+            return super().__class_getitem__(cast(Any, generic_model))
         generic_model_type = transmuter_type(generic_model)
 
         cache_key = (cls, generic_model_type)
@@ -842,7 +837,10 @@ def with_identity_tiebreak(
     }
     if not identities or ordered_names.intersection(identities):
         return order_bys
-    return (*order_bys, *(entity[name].desc() for name in identities))
+    return (
+        *order_bys,
+        *(cast(Column[CriteriaValue], entity[name]).desc() for name in identities),
+    )
 
 
 def bookmark_after(
@@ -945,7 +943,7 @@ class Cursor(RootModel[str], Generic[P]):
     _payload: CursorPayload[P] = PrivateAttr()
 
     def __str__(self) -> str:
-        return self.model_dump()
+        return self.root
 
     @model_validator(mode="after")
     def validate_payload(self) -> Self:
@@ -986,7 +984,7 @@ class Cursor(RootModel[str], Generic[P]):
             raise PydanticCustomError(
                 "invalid_cursor", "Cursor generic model is not specified"
             )
-        return generic_model
+        return cast("type[P]", generic_model)
 
     @classmethod
     def from_expressions(
