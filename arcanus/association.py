@@ -13,6 +13,7 @@ from typing import (
     Generic,
     Literal,
     ParamSpec,
+    Protocol,
     Self,
     SupportsIndex,
     TypeVar,
@@ -34,8 +35,9 @@ from arcanus.utils import get_cached_adapter
 
 if TYPE_CHECKING:
     from _typeshed import SupportsKeysAndGetItem
+    from typing_extensions import TypeForm
 
-    from arcanus.base import Transmuter
+    from arcanus.base import Transmuter, TransmuterProxied
 
 A = TypeVar("A")
 D = TypeVar("D")
@@ -47,13 +49,22 @@ Optional_T = TypeVar("Optional_T", bound="Transmuter | None")
 
 P = ParamSpec("P")
 R = TypeVar("R")
+R_co = TypeVar("R_co", covariant=True)
+
+
+class LoadableAssociation(Protocol[R_co]):
+    @property
+    def loaded(self) -> bool: ...
+
+    def _load(self) -> R_co: ...
 
 
 @final
 class DefferedAssociation:
     """A type used as a sentinel for already loaded association values, for deffering the blessing"""
 
-    def __copy__(self) -> Self: ...
+    def __copy__(self) -> Self:
+        return self
 
 
 def is_association(t: type) -> bool:
@@ -180,13 +191,14 @@ class Association(Generic[A]):
             if value is DefferedAssociation:
                 instance = cls()
             elif type(value) is cls:
-                instance = value
+                instance = cast(Self, value)
                 instance.__payloads__ = handler(instance.__payloads__)
             else:
                 instance = cls(handler(value))
 
             instance.__args__ = (generic_type,)
-            instance.field_name = info.field_name  # pyright: ignore[reportAttributeAccessIssue]
+            if info.field_name is not None:
+                instance.field_name = info.field_name
             # instance = materia.association_after_validator(instance, info)
 
             return instance
@@ -235,12 +247,12 @@ class Association(Generic[A]):
     def __await__(self):
         raise NotImplementedError("This association is not awaitable.")
 
-    def _load(self) -> Any:
+    def _load(self) -> A | Self:
         raise NotImplementedError(
             "This association does not support synchronous loading."
         )
 
-    async def _aload(self) -> Any:
+    async def _aload(self) -> A | Self:
         raise NotImplementedError(
             "This association does not support asynchronous loading."
         )
@@ -295,7 +307,7 @@ class Association(Generic[A]):
             return True
         return active_materia.get().association_loaded(self)
 
-    def peek(self) -> A | None:
+    def peek(self: LoadableAssociation[R]) -> R | None:
         """Return the association value without ever firing a load.
 
         Resolves normally when the value is already loaded (or loading is
@@ -401,7 +413,7 @@ class Relation(Association[Optional_T]):
             # Already loaded by ORM (e.g., selectinload), no need to set back
             self.__provided__ = self.__payloads__.__transmuter_provided__
         else:
-            self.__payloads__ = self.bless(self.__provided__)
+            self.__payloads__ = cast(Optional_T, self.bless(self.__provided__))
 
         self.__loaded__ = True
 
@@ -423,7 +435,7 @@ class Relation(Association[Optional_T]):
             # Already loaded by ORM (e.g., selectinload), no need to set back
             self.__provided__ = self.__payloads__.__transmuter_provided__
         else:
-            self.__payloads__ = self.bless(self.__provided__)
+            self.__payloads__ = cast(Optional_T, self.bless(self.__provided__))
 
         self.__loaded__ = True
 
@@ -507,7 +519,9 @@ class RelationCollection(list[T], Association[T]):
     @overload
     def bless(self, value: T) -> T: ...
     @overload
-    def bless(self, value: Iterable[Any]) -> list[T]: ...
+    def bless(self, value: list[Any]) -> list[T]: ...
+    @overload
+    def bless(self, value: Iterable[Any]) -> Iterable[T]: ...
     def bless(self, value: Any | Iterable[Any]) -> T | Iterable[T]:
         """Bless the value into the generic type.
 
@@ -522,11 +536,11 @@ class RelationCollection(list[T], Association[T]):
             get_args(target) if get_origin(target) in (Union, UnionType) else target
         )
         if isinstance(value, target_types):
-            return value
+            return cast(T, value)
 
         if isinstance(value, Iterable):
             if all(isinstance(item, target_types) for item in value):
-                return value
+                return cast(Iterable[T], value)
             return self.__list_validator__.validate_python(value)
         return self.__validator__.validate_python(value)
 
@@ -557,7 +571,7 @@ class RelationCollection(list[T], Association[T]):
 
         return wrapper
 
-    def _load(self):
+    def _load(self) -> Self:
         # already loaded
         if self.__loaded__:
             return self
@@ -597,7 +611,7 @@ class RelationCollection(list[T], Association[T]):
 
         return self
 
-    async def _aload(self):
+    async def _aload(self) -> Self:
         # already loaded
         if self.__loaded__:
             return self
@@ -910,7 +924,7 @@ class RelationSet(set[T], Association[T]):
     def bless(self, value: Iterable[Any]) -> set[T]: ...
     def bless(self, value: Any | Iterable[Any]) -> T | set[T]:
         """Bless the value into the generic type."""
-        target: type[T] = self.__args__[0]
+        target = cast("type[T]", self.__args__[0])
         is_iterable = isinstance(value, Iterable) and not isinstance(
             value, get_origin(target) or target
         )
@@ -948,7 +962,7 @@ class RelationSet(set[T], Association[T]):
 
         return wrapper
 
-    def _load(self):
+    def _load(self) -> Self:
         # already loaded
         if self.__loaded__:
             return self
@@ -986,7 +1000,7 @@ class RelationSet(set[T], Association[T]):
 
         return self
 
-    async def _aload(self):
+    async def _aload(self) -> Self:
         # already loaded
         if self.__loaded__:
             return self
@@ -1323,13 +1337,14 @@ class RelationMap(dict[K, T], Association[T]):
             if value is DefferedAssociation:
                 instance = cls()
             elif type(value) is cls:
-                instance = value
+                instance = cast(Self, value)
                 instance.__payloads__ = handler(instance.__payloads__)
             else:
                 instance = cls(handler(value))
 
             instance.__args__ = (key_type, value_type)
-            instance.field_name = info.field_name  # pyright: ignore[reportAttributeAccessIssue]
+            if info.field_name is not None:
+                instance.field_name = info.field_name
 
             return instance
 
@@ -1349,13 +1364,16 @@ class RelationMap(dict[K, T], Association[T]):
         self.__payloads__ = dict(payloads) if payloads else {}
 
     @property
-    def __provided__(self) -> dict | None:
+    def __provided__(self) -> dict[K, TransmuterProxied | None] | None:
         # The return type should be a duck typed dict-like object provided by the current materia provider.
         # For example, with SQLAlchemyMateria and collection_class=attribute_keyed_dict,
         # it would be a KeyFuncDict.
         if not self.__instance_provider__:
             return None
-        return getattr(self.__instance_provider__, self.used_name)
+        return cast(
+            "dict[K, TransmuterProxied | None]",
+            getattr(self.__instance_provider__, self.used_name),
+        )
 
     @cached_property
     def __validator__(self) -> TypeAdapter[T]:
@@ -1378,14 +1396,14 @@ class RelationMap(dict[K, T], Association[T]):
         """Validate and coerce a key into the key type."""
         target = self.__args__[0]
         if isinstance(target, type) and isinstance(key, target):
-            return key
+            return cast(K, key)
         return self.__key_validator__.validate_python(key)
 
     def bless_value(self, value: Any) -> T:
         """Validate and coerce a single value into the value type."""
         target = self.__args__[1]
         if isinstance(value, target):
-            return value
+            return cast(T, value)
         return self.__validator__.validate_python(value)
 
     def bless(self, value: Mapping[K, Any]) -> dict[K, T]:
@@ -1441,7 +1459,7 @@ class RelationMap(dict[K, T], Association[T]):
 
         return wrapper
 
-    def _load(self):
+    def _load(self) -> Self:
         # already loaded
         if self.__loaded__:
             return self
@@ -1476,7 +1494,7 @@ class RelationMap(dict[K, T], Association[T]):
 
         return self
 
-    async def _aload(self):
+    async def _aload(self) -> Self:
         # already loaded
         if self.__loaded__:
             return self
@@ -1797,13 +1815,14 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
             if value is DefferedAssociation:
                 instance = cls()
             elif type(value) is cls:
-                instance = value
+                instance = cast(Self, value)
                 instance.__payloads__ = handler(instance.__payloads__)
             else:
                 instance = cls(handler(value))
 
             instance.__args__ = (key_type, value_type)
-            instance.field_name = info.field_name  # pyright: ignore[reportAttributeAccessIssue]
+            if info.field_name is not None:
+                instance.field_name = info.field_name
 
             return instance
 
@@ -1870,14 +1889,14 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
         """Validate and coerce a key into the key type."""
         target = self.__args__[0]
         if isinstance(target, type) and isinstance(key, target):
-            return key
+            return cast(K, key)
         return self.__key_validator__.validate_python(key)
 
     def bless_value(self, value: Any) -> T:
         """Validate and coerce a single value into the value type."""
         target = self.__args__[1]
         if isinstance(value, target):
-            return value
+            return cast(T, value)
         return self.__validator__.validate_python(value)
 
     def bless_values(self, values: Iterable[Any]) -> list[T]:
@@ -1887,7 +1906,7 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
             return list(values)
         return self.__list_validator__.validate_python(values)
 
-    def bless(self, value: Mapping[K, Any]) -> dict[K, list[T]]:
+    def bless(self, value: Mapping[K2, Iterable[D]]) -> dict[K, list[T]]:
         """Validate and coerce an entire mapping into dict[K, list[T]]."""
         key_t, val_t = self.__args__[0], self.__args__[1]
         if (
@@ -1895,7 +1914,7 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
             and all(isinstance(k, key_t) for k in value)
             and all(isinstance(i, val_t) for lst in value.values() for i in lst)
         ):
-            return {k: list(v) for k, v in value.items()}
+            return cast("dict[K, list[T]]", {k: list(v) for k, v in value.items()})
         return self.__dict_validator__.validate_python(value)
 
     def prepare(self, instance: Transmuter, field_name: str):
@@ -1941,7 +1960,7 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
 
         return wrapper
 
-    def _load(self):
+    def _load(self) -> Self:
         # already loaded
         if self.__loaded__:
             return self
@@ -1976,7 +1995,7 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
 
         return self
 
-    async def _aload(self):
+    async def _aload(self) -> Self:
         # already loaded
         if self.__loaded__:
             return self
@@ -2179,14 +2198,9 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
         **kwargs: list[T],
     ) -> None:
         """Update the dict with key-list pairs."""
-        merged: dict[K, list[T]] = {}
-        if args:
-            if isinstance(args[0], Mapping):
-                merged.update(args[0])
-            else:
-                merged.update(dict(*args))
+        merged: dict[K | str, list[T]] = dict(*args)
         if kwargs:
-            merged.update(kwargs)  # type: ignore[arg-type]
+            merged.update(kwargs)
 
         if not merged:
             return
@@ -2294,7 +2308,7 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
 
 
 # built-in types must be put at front to avoid pydantic convert it to built-in types
-class TypedRelationMap(dict, Association[TD]):
+class TypedRelationMap(dict[str, "Transmuter"], Association[TD]):
     """A dict-based association whose keys and per-key value types are defined
     by a ``TypedDict``.
 
@@ -2332,7 +2346,7 @@ class TypedRelationMap(dict, Association[TD]):
     ) -> core_schema.SerSchema | None:
         typed_dict_cls = get_args(source_type)[0]
 
-        def serialize(association: TypedRelationMap, serializer) -> Any:
+        def serialize(association: TypedRelationMap[TD], serializer) -> Any:
             instance = association.__instance__
             fields_set = getattr(instance, "__pydantic_fields_set__", None)
             if fields_set is None or association.field_name not in fields_set:
@@ -2392,18 +2406,19 @@ class TypedRelationMap(dict, Association[TD]):
             value: Any,
             handler: core_schema.ValidatorFunctionWrapHandler,
             info: core_schema.ValidationInfo,
-        ) -> TypedRelationMap:
+        ) -> TypedRelationMap[TD]:
             if value is DefferedAssociation:
                 instance = cls()
             elif type(value) is cls:
-                instance = value
+                instance = cast(Self, value)
                 instance.__payloads__ = handler(instance.__payloads__)
             else:
                 instance = cls(handler(value))
 
             instance.__args__ = (typed_dict_cls,)
             instance.__typed_dict__ = typed_dict_cls
-            instance.field_name = info.field_name  # pyright: ignore[reportAttributeAccessIssue]
+            if info.field_name is not None:
+                instance.field_name = info.field_name
 
             return instance
 
@@ -2417,16 +2432,18 @@ class TypedRelationMap(dict, Association[TD]):
         )
 
     @cached_property
-    def __typed_hints__(self) -> dict[str, type]:
+    def __typed_hints__(self) -> dict[str, TypeForm[Transmuter]]:
         """Per-key type hints resolved from the TypedDict."""
-        return get_type_hints(self.__typed_dict__)
+        return cast(
+            "dict[str, TypeForm[Transmuter]]", get_type_hints(self.__typed_dict__)
+        )
 
     @cached_property
-    def __validator__(self) -> TypeAdapter:
+    def __validator__(self) -> TypeAdapter[TD]:
         """Whole-dict TypedDict validator."""
-        return get_cached_adapter(self.__typed_dict__)
+        return cast("TypeAdapter[TD]", get_cached_adapter(self.__typed_dict__))
 
-    def bless(self, value: Mapping[str, Any]) -> dict[str, Any]:
+    def bless(self, value: Mapping[str, Any]) -> TD:
         """Validate and coerce an entire mapping against the TypedDict schema."""
         return self.__validator__.validate_python(value)
 
@@ -2446,10 +2463,13 @@ class TypedRelationMap(dict, Association[TD]):
         self.__payloads__ = dict(payloads) if payloads else {}
 
     @property
-    def __provided__(self) -> dict | None:
+    def __provided__(self) -> dict[str, TransmuterProxied | None] | None:
         if not self.__instance_provider__:
             return None
-        return getattr(self.__instance_provider__, self.used_name)
+        return cast(
+            "dict[str, TransmuterProxied | None]",
+            getattr(self.__instance_provider__, self.used_name),
+        )
 
     def prepare(self, instance: Transmuter, field_name: str):
         if self.__instance__ is not None:
@@ -2494,7 +2514,7 @@ class TypedRelationMap(dict, Association[TD]):
 
         return wrapper
 
-    def _load(self):
+    def _load(self) -> Self:
         if not self.__instance__:
             return self
 
@@ -2521,7 +2541,7 @@ class TypedRelationMap(dict, Association[TD]):
 
         return self
 
-    async def _aload(self):
+    async def _aload(self) -> Self:
         if not self.__instance__:
             return self
 
@@ -2610,7 +2630,7 @@ class TypedRelationMap(dict, Association[TD]):
 
     @ensure_loaded
     def __or__(self, other: Mapping[K2, D]) -> dict[str | K2, Transmuter | D]:
-        return dict.__or__(self.copy(), dict(other))
+        return self.copy() | dict(other)
 
     @ensure_loaded
     @Association.ensure_mutable
@@ -2709,7 +2729,7 @@ class TypedRelationMap(dict, Association[TD]):
         super().clear()
 
     @ensure_loaded
-    def copy(self) -> dict[str, Any]:
+    def copy(self) -> dict[str, Transmuter]:
         return super().copy()
 
 

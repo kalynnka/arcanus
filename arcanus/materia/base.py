@@ -151,7 +151,9 @@ class BaseMateria:
         return transmuter
 
     @staticmethod
-    def transmuter_before_construct(transmuter_type: type[T], materia: object) -> dict:
+    def transmuter_before_construct(
+        transmuter_type: type[T], materia: object
+    ) -> dict[str, Any]:
         return materia.__dict__
 
     @staticmethod

@@ -234,7 +234,9 @@ class SqlalchemyMateria(BaseMateria):
         return loaded
 
     @staticmethod
-    def transmuter_before_construct(transmuter_type: type[T], materia: object) -> dict:
+    def transmuter_before_construct(
+        transmuter_type: type[T], materia: object
+    ) -> dict[str, Any]:
         # inspector: InstanceState = inspect(materia)
 
         # Get all loaded attributes from sqlalchemy orm instance

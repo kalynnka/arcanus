@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+from copy import copy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Generic, TypeVar, assert_type
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from sqlalchemy import IteratorResult, Result, inspect, select, update
 from sqlalchemy.engine.result import SimpleResultMetaData
@@ -12,12 +14,15 @@ from sqlalchemy.ext.asyncio import AsyncResult
 from sqlalchemy.orm import Session as NativeSession
 
 from arcanus.association import (
+    DefferedAssociation,
     GroupedRelationship,
     MappedRelationship,
+    Relation,
     RelationCollection,
     RelationGroupMap,
     RelationMap,
     RelationSet,
+    Relationship,
     Relationships,
 )
 from arcanus.base import (
@@ -28,7 +33,7 @@ from arcanus.base import (
 )
 from arcanus.dataclass import make_transmuter_dataclass
 from arcanus.materia.base import BidirectonDict
-from arcanus.materia.redis import RedisMateria
+from arcanus.materia.redis import AsyncRedis, Redis, RedisMateria
 from arcanus.materia.sqlalchemy import AsyncSession, Session
 from arcanus.materia.sqlalchemy.result import AdaptedResult, AsyncAdaptedResult
 from tests import models, transmuters
@@ -59,6 +64,70 @@ class Collections(BaseTransmuter):
     items: RelationSet[Item] = Relationships(unique=True)
     mapping: RelationMap[str, Item] = MappedRelationship()
     groups: RelationGroupMap[str, Item] = GroupedRelationship()
+
+
+def test_association_peek_preserves_loaded_type() -> None:
+    relation = TypeAdapter(Relation[Item]).validate_python({"name": "standalone"})
+    assert assert_type(relation.peek(), Item | None) is relation.value
+    optional = TypeAdapter(Relation[Item | None]).validate_python(None)
+    assert assert_type(optional.peek(), Item | None) is None
+
+    collections = Collections()
+    assert (
+        assert_type(collections.sequence.peek(), RelationCollection[Item] | None)
+        is collections.sequence
+    )
+    assert (
+        assert_type(collections.items.peek(), RelationSet[Item] | None)
+        is collections.items
+    )
+    assert (
+        assert_type(collections.mapping.peek(), RelationMap[str, Item] | None)
+        is collections.mapping
+    )
+    assert (
+        assert_type(collections.groups.peek(), RelationGroupMap[str, Item] | None)
+        is collections.groups
+    )
+
+
+def test_standalone_revalidation_preserves_bound_field_name() -> None:
+    class Owner(BaseTransmuter):
+        item: Relation[Item] = Relationship()
+
+    owner = Owner(item=Relation(Item(name="bound")))
+    relation = owner.item
+    assert assert_type(relation.field_name, str) == "item"
+    assert TypeAdapter(Relation[Item]).validate_python(relation) is relation
+    assert relation.field_name == "item"
+    assert relation.used_name == "item"
+
+
+def test_collection_bless_preserves_validated_iterables() -> None:
+    collections = Collections()
+    item = Item(name="existing")
+    items = [item]
+    pair = (item, item)
+    assert assert_type(collections.sequence.bless(item), Item) is item
+    assert assert_type(collections.sequence.bless(items), list[Item]) is items
+    assert assert_type(collections.sequence.bless(pair), Iterable[Item]) is pair
+    assert collections.mapping.bless_value(item) is item
+    assert collections.groups.bless_value(item) is item
+
+
+def test_group_map_update_validates_keyword_keys() -> None:
+    class Numbered(BaseTransmuter):
+        groups: RelationGroupMap[int, Item] = GroupedRelationship()
+
+    numbered = Numbered()
+    item = Item(name="item")
+    numbered.groups.update(KeysOnly({1: [item]}), **{"2": [item]})
+    assert numbered.groups == {1: [item], 2: [item]}
+
+
+def test_deferred_association_copy_preserves_sentinel() -> None:
+    sentinel = DefferedAssociation()
+    assert copy(sentinel) is sentinel
 
 
 def test_registry_lookup_preserves_key_and_value_types() -> None:
@@ -251,6 +320,12 @@ def test_async_session_validates_sync_session_type() -> None:
 
 
 if TYPE_CHECKING:
+
+    async def check_redis_result_types(client: Redis, async_client: AsyncRedis) -> None:
+        assert_type(client.tget(Item, 1), Item | None)
+        assert_type(client.tmget(Item, 1, 2), list[Item | None])
+        assert_type(await async_client.tget(Item, 1), Item | None)
+        assert_type(await async_client.tmget(Item, 1, 2), list[Item | None])
 
     async def check_statement_types(
         session: Session, async_session: AsyncSession
