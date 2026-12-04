@@ -150,7 +150,7 @@ class TestPydanticValidation:
 
         # Invalid field value should raise ValidationError
         with pytest.raises(ValidationError) as exc_info:
-            Author(name="Test Author", field="InvalidField")  # pyright: ignore[reportArgumentType]
+            Author(name="Test Author", field="InvalidField")  # type: ignore[ty:invalid-argument-type]
 
         errors = exc_info.value.errors()
         assert len(errors) == 1
@@ -161,14 +161,14 @@ class TestPydanticValidation:
         """Test that required fields must be provided."""
         # Missing required field 'name'
         with pytest.raises(ValidationError) as exc_info:
-            Author(field="Physics")  # pyright: ignore[reportCallIssue]
+            Author(field="Physics")  # type: ignore[ty:missing-argument]
 
         errors = exc_info.value.errors()
         assert any("name" in str(error["loc"]) for error in errors)
 
         # Missing required field 'title'
         with pytest.raises(ValidationError) as exc_info:
-            Book(year=2000)  # pyright: ignore[reportCallIssue]
+            Book(year=2000)  # type: ignore[ty:missing-argument]
 
         errors = exc_info.value.errors()
         assert any("title" in str(error["loc"]) for error in errors)

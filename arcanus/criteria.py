@@ -746,7 +746,7 @@ class Ordering(RootModel[tuple[str, ...]], Generic[P]):
             order_bys.append(column.desc() if order[0] == "-" else column.asc())
         return tuple(order_bys)
 
-    def __iter__(self) -> Iterator[str]:  # type: ignore[override]
+    def __iter__(self) -> Iterator[str]:  # type: ignore[override, ty:incompatible-method-override]
         return iter(self.root)
 
     def __len__(self) -> int:
@@ -1132,7 +1132,7 @@ class Page(BaseModel, Generic[T]):
     def __getitem__(self, index: int | slice) -> T | tuple[T, ...]:
         return self.items[index]
 
-    def __iter__(self) -> Iterator[T]:  # type: ignore[override]
+    def __iter__(self) -> Iterator[T]:  # type: ignore[override, ty:incompatible-method-override]
         return iter(self.items)
 
     def __len__(self) -> int:

@@ -310,11 +310,11 @@ class AdaptedResult(_WithKeys, AdaptedCommon[Row[_TP]]):
 
 class AdaptedScalarResult(ScalarResult[_R]):
     _entities: tuple[Any, ...]
+    _force_revalidate: bool
 
     __slots__ = ()
 
     _generate_rows = False
-    _real_result: AdaptedResult[Any]
 
     def __init__(
         self,
@@ -323,7 +323,8 @@ class AdaptedScalarResult(ScalarResult[_R]):
         entities: tuple[Any, ...] = (),
     ):
         self._unique_filter_state = real_result._unique_filter_state
-        self._real_result = real_result
+        self._real_result = real_result._real_result
+        self._force_revalidate = real_result._force_revalidate
 
         if real_result._source_supports_scalars:
             self._metadata = real_result._metadata
@@ -352,11 +353,7 @@ class AdaptedScalarResult(ScalarResult[_R]):
     def _adapt_scalar(self, item: Any) -> Any:
         """Adapt a scalar result using TypeAdapter validation."""
         adapted = self.scalar_adapter.validate_python(item)
-        return (
-            _revalidate_returned(adapted)
-            if self._real_result._force_revalidate
-            else adapted
-        )
+        return _revalidate_returned(adapted) if self._force_revalidate else adapted
 
     def unique(
         self,

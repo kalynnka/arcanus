@@ -150,7 +150,7 @@ class TestUpdateBulkAuthors:
                 ).all()
                 for transmuter in rows:
                     transmuter.absorb(
-                        AuthorUpdate(
+                        AuthorUpdate(  # type: ignore[ty:pydantic-discarded-extra-argument]
                             name=f"Bulk {transmuter.id}", write_field="Physics"
                         )
                     )

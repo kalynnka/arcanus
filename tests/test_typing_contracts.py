@@ -30,6 +30,7 @@ from arcanus.base import (
     TransmuterProxied,
     TransmuterProxiedMixin,
     validated,
+    validation_context,
 )
 from arcanus.criteria import Ordering
 from arcanus.dataclass import make_transmuter_dataclass
@@ -387,6 +388,25 @@ def test_mapping_result_wraps_native_result() -> None:
     ]
     mapping.close()
     assert source.closed and result.closed and mapping.closed
+
+
+@pytest.mark.parametrize("force_revalidate", [False, True])
+def test_scalar_result_preserves_refresh_and_close(force_revalidate: bool) -> None:
+    with transmuters.sqlalchemy_materia, validation_context():
+        provider = models.Author(name="before", field="Physics")
+        author = transmuters.Author.model_validate(provider, from_attributes=True)
+        provider.name = "after"
+        source = IteratorResult(SimpleResultMetaData(["author"]), iter([(provider,)]))
+        result = AdaptedResult(
+            source,
+            entities=(transmuters.Author,),
+            force_revalidate=force_revalidate,
+        )
+        scalars = result.scalars().yield_per(1)
+        assert scalars.one() is author
+        assert author.name == ("after" if force_revalidate else "before")
+        scalars.close()
+        assert source.closed and result.closed and scalars.closed
 
 
 @pytest.mark.asyncio

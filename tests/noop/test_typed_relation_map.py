@@ -17,7 +17,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from arcanus.association import TypedRelationMap, TypedRelationMaps
+from arcanus.association import TypedRelationMap, TypedRelationMaps  # type: ignore[ty:deprecated]
 from tests.transmuters import (
     DocumentMedia,
     Gallery,

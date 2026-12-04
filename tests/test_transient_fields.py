@@ -416,9 +416,9 @@ def test_transient_fields_remain_in_partial_schemas() -> None:
     materia.bless(ConversationProvider)(ModelConversation)
     with materia:
         instance = ModelConversation.shell(
-            ModelConversation.Create(name="created", messages=[1], new_message_index=0)
+            ModelConversation.Create(name="created", messages=[1], new_message_index=0)  # type: ignore[ty:pydantic-discarded-extra-argument]
         )
-        instance.absorb(ModelConversation.Update(messages=[2], new_message_index=1))
+        instance.absorb(ModelConversation.Update(messages=[2], new_message_index=1))  # type: ignore[ty:pydantic-discarded-extra-argument]
         assert instance.messages == [2]
         assert instance.new_message_index == 1
         assert not hasattr(instance.__transmuter_provided__, "messages")
