@@ -201,7 +201,7 @@ class TestRedisMateria:
     def test_load_association_is_noop(self):
         m = RedisMateria()
         # association arg is unused by the noop, just need a placeholder
-        assert m.load_association(cast(Association, None)) is None
+        assert m.load_association(Association[Author]()) is None
 
     def test_bless_returns_decorated_class(self):
         m = RedisMateria()
@@ -237,7 +237,7 @@ class TestMateriaContext:
 
         m = RedisMateria()
         # placeholder association; noop ignores it
-        assert asyncio.run(m.aload_association(cast(Association, None))) is None
+        assert asyncio.run(m.aload_association(Association[Author]())) is None
 
     def test_nested_materia_context(self, client: FakeClient):
         # Verify nested `with redis_materia:` works (shallow copy each time)

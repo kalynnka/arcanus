@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Table, Text, Uuid
@@ -23,7 +24,9 @@ class Base(DeclarativeBase, TransmuterProxiedMixin):
     @declared_attr
     def test_id(cls) -> Mapped[UUID | None]:
         """Nullable test_id column for test case data isolation."""
-        return mapped_column(Uuid, nullable=True, default=None)
+        return cast(
+            "Mapped[UUID | None]", mapped_column(Uuid, nullable=True, default=None)
+        )
 
 
 # Secondary table for M-M relationship between Book and Category

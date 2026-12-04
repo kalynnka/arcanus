@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Generic, TypeVar, assert_type
 
 import pytest
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from sqlalchemy import IteratorResult, Result, inspect, select, update
 from sqlalchemy.engine.result import SimpleResultMetaData
@@ -36,6 +36,7 @@ from arcanus.dataclass import make_transmuter_dataclass
 from arcanus.materia.base import BidirectonDict
 from arcanus.materia.redis import AsyncRedis, Redis, RedisMateria
 from arcanus.materia.sqlalchemy import AsyncSession, Session, defaultload
+from arcanus.materia.sqlalchemy.collections import KeyFuncListDict
 from arcanus.materia.sqlalchemy.options import LoadOption
 from arcanus.materia.sqlalchemy.result import AdaptedResult, AsyncAdaptedResult
 from tests import models, transmuters
@@ -66,6 +67,57 @@ class Collections(BaseTransmuter):
     items: RelationSet[Item] = Relationships(unique=True)
     mapping: RelationMap[str, Item] = MappedRelationship()
     groups: RelationGroupMap[str, Item] = GroupedRelationship()
+
+
+def test_sqlalchemy_collection_decorators_preserve_types_and_roles() -> None:
+    grouped = KeyFuncListDict[str, Item](lambda item: item.name)
+    item = Item(name="item")
+    grouped.set(item)
+    assert assert_type(grouped["item"], list[Item]) == [item]
+    assert list(grouped._values()) == [item]
+    grouped.remove(item)
+    assert grouped == {}
+    assert getattr(KeyFuncListDict.set, "_sa_instrument_role", None) == "appender"
+    assert getattr(KeyFuncListDict.remove, "_sa_instrument_role", None) == "remover"
+    assert getattr(KeyFuncListDict._values, "_sa_instrument_role", None) == "iterator"
+
+
+def test_transmuter_accepts_pydantic_generic_keyword() -> None:
+    assert Item.__class_getitem__(typevar_values="name").field_name == "name"
+
+
+def test_transmuter_specializes_multiple_types_and_forward_references() -> None:
+    class Pair(BaseTransmuter, Generic[K, V]):
+        key: K
+        value: V
+
+    specialized = Pair[int, str]
+    assert Pair.__class_getitem__(typevar_values=(int, str)) is specialized
+    assert specialized.model_validate({"key": "1", "value": "value"}).key == 1
+    assert Pair["int", "str"].model_validate(
+        {"key": "2", "value": "value"}
+    ).model_dump() == {"key": 2, "value": "value"}
+
+
+def test_update_preserves_forward_references_and_none_fields() -> None:
+    class Pending(BaseTransmuter):
+        value: DeferredValue
+        empty: None = None
+
+    update = Pending.Update
+
+    class DeferredValue(BaseModel):
+        number: int
+
+    update.model_rebuild(_types_namespace={"DeferredValue": DeferredValue})
+    assert update.model_validate({"value": {"number": "1"}}).model_dump() == {
+        "value": {"number": 1},
+        "empty": None,
+    }
+    assert update.model_validate({"value": None}).model_dump() == {
+        "value": None,
+        "empty": None,
+    }
 
 
 def test_association_peek_preserves_loaded_type() -> None:

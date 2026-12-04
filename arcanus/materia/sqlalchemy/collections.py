@@ -2,14 +2,31 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from operator import attrgetter
-from typing import Any
+from typing import Any, Literal, ParamSpec, Protocol, TypeVar, cast
 
-from sqlalchemy.orm.collections import collection
+from sqlalchemy.orm.attributes import AttributeEventToken
+from sqlalchemy.orm.collections import collection as sqlalchemy_collection
+
+K = TypeVar("K")
+V = TypeVar("V")
+P = ParamSpec("P")
+R = TypeVar("R")
 
 
-class KeyFuncListDict(dict):
+class CollectionDecorators(Protocol):
+    def appender(self, fn: Callable[P, R]) -> Callable[P, R]: ...
+
+    def remover(self, fn: Callable[P, R]) -> Callable[P, R]: ...
+
+    def iterator(self, fn: Callable[P, R]) -> Callable[P, R]: ...
+
+
+collection = cast(CollectionDecorators, sqlalchemy_collection)
+
+
+class KeyFuncListDict(dict[K, list[V]]):
     """A dict-of-lists collection class for SQLAlchemy relationships.
 
     Groups ORM objects by a key function into ``dict[str, list[ORM]]``.
@@ -26,20 +43,28 @@ class KeyFuncListDict(dict):
         )
     """
 
-    def __init__(self, keyfunc: Callable[[Any], Any]):
+    def __init__(self, keyfunc: Callable[[V], K]):
         super().__init__()
         self.keyfunc = keyfunc
 
-    @collection.appender  # type: ignore[misc]
-    def set(self, value: Any, _sa_initiator: Any = None) -> None:
+    @collection.appender
+    def set(
+        self,
+        value: V,
+        _sa_initiator: AttributeEventToken | Literal[False] | None = None,
+    ) -> None:
         """Append *value* to the list at ``keyfunc(value)``."""
         key = self.keyfunc(value)
         if key not in self:
             dict.__setitem__(self, key, [])
         dict.__getitem__(self, key).append(value)
 
-    @collection.remover  # type: ignore[misc]
-    def remove(self, value: Any, _sa_initiator: Any = None) -> None:
+    @collection.remover
+    def remove(
+        self,
+        value: V,
+        _sa_initiator: AttributeEventToken | Literal[False] | None = None,
+    ) -> None:
         """Remove *value* from the list at ``keyfunc(value)``."""
         key = self.keyfunc(value)
         lst = dict.__getitem__(self, key)
@@ -47,8 +72,8 @@ class KeyFuncListDict(dict):
         if not lst:
             dict.__delitem__(self, key)
 
-    @collection.iterator  # type: ignore[misc]
-    def _values(self):
+    @collection.iterator
+    def _values(self) -> Iterator[V]:
         """Yield every individual ORM object across all keys."""
         for lst in dict.values(self):
             yield from lst
@@ -57,7 +82,7 @@ class KeyFuncListDict(dict):
         return f"KeyFuncListDict({dict.__repr__(self)})"
 
 
-def attribute_keyed_list_dict(attr_name: str) -> type[KeyFuncListDict]:
+def attribute_keyed_list_dict(attr_name: str) -> type[KeyFuncListDict[Any, Any]]:
     """Collection class factory grouping ORM objects by attribute into lists.
 
     Drop-in replacement for ``attribute_keyed_dict`` when multiple rows
@@ -79,7 +104,7 @@ def attribute_keyed_list_dict(attr_name: str) -> type[KeyFuncListDict]:
     """
     getter = attrgetter(attr_name)
 
-    class _Factory(KeyFuncListDict):
+    class _Factory(KeyFuncListDict[Any, Any]):
         def __init__(self) -> None:
             super().__init__(keyfunc=getter)
 

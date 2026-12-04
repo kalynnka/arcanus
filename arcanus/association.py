@@ -1624,7 +1624,7 @@ class RelationMap(dict[K, T], Association[T]):
     def get(self, key: K, default: D) -> T | D: ...
 
     @ensure_loaded
-    def get(self, key: K, default: D | None = None) -> T | D | None:
+    def get(self, key: K, default: D | None = None) -> T | D | None:  # type: ignore[ty:incompatible-method-override]
         return super().get(self.bless_key(key), default)
 
     @ensure_loaded
@@ -1650,7 +1650,7 @@ class RelationMap(dict[K, T], Association[T]):
 
     @ensure_loaded
     @Association.ensure_mutable
-    def pop(self, key: K, *args: Any) -> Any:
+    def pop(self, key: K, *args: Any) -> Any:  # type: ignore[ty:incompatible-method-override]
         """Remove specified key and return the corresponding value."""
         key = self.bless_key(key)
         item = super().pop(key, *args)
@@ -2132,7 +2132,7 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
     def get(self, key: K, default: D) -> list[T] | D: ...
 
     @ensure_loaded
-    def get(self, key: K, default: D | None = None) -> list[T] | D | None:
+    def get(self, key: K, default: D | None = None) -> list[T] | D | None:  # type: ignore[ty:incompatible-method-override]
         return super().get(self.bless_key(key), default)
 
     @ensure_loaded
@@ -2158,7 +2158,7 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
 
     @ensure_loaded
     @Association.ensure_mutable
-    def pop(self, key: K, *args: Any) -> Any:
+    def pop(self, key: K, *args: Any) -> Any:  # type: ignore[ty:incompatible-method-override]
         """Remove specified key and return the corresponding list."""
         key = self.bless_key(key)
         item = super().pop(key, *args)
@@ -2731,17 +2731,6 @@ class TypedRelationMap(dict[str, "Transmuter"], Association[TD]):
     @ensure_loaded
     def copy(self) -> dict[str, Transmuter]:
         return super().copy()
-
-
-if TYPE_CHECKING:
-    from typing_extensions import TypeAliasType
-
-    # Make TypedRelationMap[TD] resolve to TD for the type checker.
-    # This lets Pyright/mypy apply TypedDict per-key type inference so that
-    # e.g. ``gallery.media["image"]`` returns ``ImageMedia`` instead of ``Any``.
-    TypedRelationMap = TypeAliasType(  # type: ignore[assignment]
-        "TypedRelationMap", TD, type_params=(TD,)
-    )
 
 
 Relationship = partial(Field, default_factory=Relation, frozen=False)

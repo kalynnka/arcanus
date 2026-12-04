@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Sequenc
 from functools import reduce
 from types import GenericAlias, TracebackType, UnionType
 from typing import (
+    TYPE_CHECKING,
     Annotated,
     Any,
     Literal,
@@ -77,11 +78,20 @@ from arcanus.materia.sqlalchemy.result import (
 )
 from arcanus.utils import get_cached_adapter
 
+if TYPE_CHECKING:
+    from typing_extensions import TypeForm
+
 T = TypeVar("T", bound=Transmuter)
 
 
 class PolymorphicInspection(Protocol):
     with_polymorphic_mappers: Sequence[Mapper[Any]]
+
+
+class AnnotatedTypeFactory(Protocol):
+    def __getitem__(
+        self, parameters: tuple[TypeForm[T], Tag | Discriminator]
+    ) -> TypeForm[T]: ...
 
 
 def polymorphic_discriminator(discriminator_key: str) -> Callable[..., str | None]:
@@ -115,10 +125,11 @@ def contains_transmuter_type(entity: Any) -> bool:
 def discriminated_union_type(
     variants: Sequence[tuple[type[Transmuter], Any]], discriminator_key: str
 ) -> Any:
+    annotated = cast(AnnotatedTypeFactory, Annotated)
     tagged_variants = [
-        Annotated[transmuter, Tag(str(identity))] for transmuter, identity in variants
+        annotated[transmuter, Tag(str(identity))] for transmuter, identity in variants
     ]
-    return Annotated[
+    return annotated[
         union_type(tagged_variants),
         Discriminator(polymorphic_discriminator(discriminator_key)),
     ]
@@ -210,7 +221,7 @@ def resolve_statement_entities(statement: Executable) -> list[Any]:
                 entities.append(transmuter)
             else:
                 try:
-                    entities.append(item.type.python_type)  # type: ignore[attr-defined]
+                    entities.append(item.type.python_type)  # type: ignore[attr-defined, ty:missing-union-attribute]
                 except NotImplementedError:
                     # NullType and other types without python_type
                     entities.append(object)
@@ -317,7 +328,7 @@ class Session(SqlalchemySession):
         bind_arguments: _BindArguments | None = None,
         _parent_execute_state: Any | None = None,
         _add_event: Any | None = None,
-    ) -> Result[Any]:
+    ) -> Result[Any] | AdaptedResult[Any]:
         result = super().execute(
             statement,
             params,
@@ -342,7 +353,7 @@ class Session(SqlalchemySession):
                 # cached (stale) transmuter — force a re-sync from the fresh row.
                 force_revalidate=isinstance(statement, Update)
                 and bool(statement._returning),
-            )  # pyright: ignore[reportReturnType]
+            )
 
         return result
 
@@ -952,7 +963,7 @@ class AsyncSession(SqlalchemyAsyncSession):
         execution_options: OrmExecuteOptionsParameter = util.EMPTY_DICT,
         bind_arguments: _BindArguments | None = None,
         **kw: Any,
-    ) -> AsyncResult[Any]:
+    ) -> AsyncResult[Any] | AsyncAdaptedResult[Any]:
         """Execute a statement and return a streaming
         :class:`AsyncAdaptedResult` object that adapts rows to transmuter types.
         """
@@ -979,7 +990,7 @@ class AsyncSession(SqlalchemyAsyncSession):
                 result,
                 entities=result.entities,
                 force_revalidate=result._force_revalidate,
-            )  # pyright: ignore[reportReturnType]
+            )
 
         return AsyncResult(result)
 

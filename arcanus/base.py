@@ -9,7 +9,6 @@ from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
-    Optional,
     Protocol,
     Self,
     TypeVar,
@@ -49,12 +48,16 @@ from arcanus.materia.base import (
     active_materia,
 )
 
+if TYPE_CHECKING:
+    from typing_extensions import TypeForm
+
 # Cache NoOpMateria singleton for fast identity check
 _noop_materia = NoOpMateria()
 
 
 T = TypeVar("T", bound="BaseTransmuter")
 M = TypeVar("M", bound="TransmuterMetaclass")
+U = TypeVar("U")
 
 
 ValidationContextT = WeakKeyDictionary[Any, "Transmuter"]
@@ -90,6 +93,18 @@ class TransmuterProxied(Protocol):
 
 class ColumnProvider(Protocol):
     __name__: str
+
+
+class PartialModelFactory(Protocol):
+    def __call__(
+        self,
+        model_name: str,
+        /,
+        *,
+        __config__: ConfigDict,
+        __module__: str,
+        **field_definitions: tuple[TypeForm[U] | None, FieldInfo],
+    ) -> type[BaseModel]: ...
 
 
 class TransmuterType(Protocol):
@@ -252,31 +267,40 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
 
     @overload
     @classmethod
-    def __class_getitem__(cls, name: str) -> Column[Any]: ...
+    def __class_getitem__(cls, typevar_values: str) -> Column[Any]: ...
 
     @overload
     @classmethod
-    def __class_getitem__(cls, name: object) -> Any: ...
+    def __class_getitem__(
+        cls, typevar_values: TypeForm[U] | tuple[TypeForm[U], ...]
+    ) -> Any: ...
 
     @classmethod
-    def __class_getitem__(cls, name: object) -> Any:
+    def __class_getitem__(
+        cls, typevar_values: str | TypeForm[U] | tuple[TypeForm[U], ...]
+    ) -> Any:
         if (
-            isinstance(name, str)
+            isinstance(typevar_values, str)
             and isinstance(cls, TransmuterMetaclass)
             and (
-                name in cls.__pydantic_fields__ or name in provided_computed_fields(cls)
+                typevar_values in cls.__pydantic_fields__
+                or typevar_values in provided_computed_fields(cls)
             )
         ):
-            return cls._column(name)
-        if isinstance(name, str) and name in getattr(
+            return cls._column(typevar_values)
+        if isinstance(typevar_values, str) and typevar_values in getattr(
             cls, "__pydantic_computed_fields__", {}
         ):
             raise KeyError(
-                f"Computed field '{name}' of {cls.__name__} is not marked with "
+                f"Computed field '{typevar_values}' of {cls.__name__} is not marked with "
                 "@provided; only provided computed fields resolve to provider "
                 "expressions."
             )
-        return BaseModel.__class_getitem__.__func__(cls, name)
+        if not issubclass(cls, BaseModel):
+            raise TypeError(f"{cls.__name__} is not a generic Pydantic model")
+        return BaseModel.__class_getitem__.__func__(
+            cls, cast("TypeForm[U] | tuple[TypeForm[U], ...]", typevar_values)
+        )
 
     def __hash__(self) -> int:
         return id(self)
@@ -299,7 +323,9 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
     def __getattr__(self, name: str) -> Any:
         # Try the normal __getattr__ chain (handles BaseModel specifics)
         try:
-            return super().__getattr__(name)  # pyright: ignore[reportAttributeAccessIssue]
+            get_attribute = getattr(super(), "__getattr__", None)
+            if get_attribute is not None:
+                return get_attribute(name)
         except AttributeError:
             pass
         # Proxy to the underlying materia provider
@@ -568,8 +594,6 @@ class TransmuterMetaclass(TransmuterTypingMetaclass, ModelMetaclass):
             return type.__new__(mcs, cls_name, bases, namespace)
 
         # BaseModel path: delegate to ModelMetaclass
-        for instance_slot in ("__transmuter_provided__", "__transmuter_revalidating__"):
-            namespace.pop(instance_slot, None)
         return super().__new__(
             mcs,
             cls_name,
@@ -801,7 +825,7 @@ class TransmuterMetaclass(TransmuterTypingMetaclass, ModelMetaclass):
             info.exclude = None
             field_definitions[field_name] = (info.annotation, info)
 
-        self.__transmuter_create_model__ = create_model(
+        self.__transmuter_create_model__ = cast(PartialModelFactory, create_model)(
             f"{self.__name__}Create",
             __config__=config,
             __module__=self.__module__,
@@ -835,12 +859,11 @@ class TransmuterMetaclass(TransmuterTypingMetaclass, ModelMetaclass):
                 # so absorb()'s model_dump(exclude_unset=True) carries it through.
                 info.exclude = None
                 # Metadata constrains the value type, not the nullable wrapper.
-                # Optional[...] also handles forward-ref/str annotations.
-                annotation = Optional[info.rebuild_annotation()]  # noqa: UP045
+                annotation = info.rebuild_annotation() | None
                 info.metadata = []
                 field_definitions[field_name] = (annotation, info)
 
-        self.__transmuter_update_model__ = create_model(
+        self.__transmuter_update_model__ = cast(PartialModelFactory, create_model)(
             f"{self.__name__}Update",
             __config__=config,
             __module__=self.__module__,
@@ -851,9 +874,6 @@ class TransmuterMetaclass(TransmuterTypingMetaclass, ModelMetaclass):
 
 class BaseTransmuter(Transmuter, BaseModel, metaclass=TransmuterMetaclass):
     __slots__ = ("__transmuter_provided__", "__transmuter_revalidating__")
-
-    __transmuter_provided__: TransmuterProxied | None = NoInitField(init=False)
-    __transmuter_revalidating__: bool = NoInitField(init=False)
 
     @classmethod
     def model_rebuild(
@@ -876,15 +896,19 @@ class BaseTransmuter(Transmuter, BaseModel, metaclass=TransmuterMetaclass):
 
     @overload
     @classmethod
-    def __class_getitem__(cls, name: str) -> Column[Any]: ...
+    def __class_getitem__(cls, typevar_values: str) -> Column[Any]: ...
 
     @overload
     @classmethod
-    def __class_getitem__(cls, name: object) -> Any: ...
+    def __class_getitem__(
+        cls, typevar_values: TypeForm[U] | tuple[TypeForm[U], ...]
+    ) -> Any: ...
 
     @classmethod
-    def __class_getitem__(cls, name: object) -> Any:
-        return Transmuter.__class_getitem__.__func__(cls, name)
+    def __class_getitem__(
+        cls, typevar_values: str | TypeForm[U] | tuple[TypeForm[U], ...]
+    ) -> Any:
+        return Transmuter.__class_getitem__.__func__(cls, typevar_values)
 
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Self:
         if memo is None:
