@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Generic, TypeVar, assert_type
 
 import pytest
 from pydantic import ValidationError
+from pydantic.dataclasses import dataclass as pydantic_dataclass
 from sqlalchemy import IteratorResult, Result, inspect, select, update
 from sqlalchemy.engine.result import SimpleResultMetaData
 from sqlalchemy.ext.asyncio import AsyncResult
@@ -25,6 +26,8 @@ from arcanus.base import (
     TransmuterProxiedMixin,
     validated,
 )
+from arcanus.dataclass import make_transmuter_dataclass
+from arcanus.materia.base import BidirectonDict
 from arcanus.materia.redis import RedisMateria
 from arcanus.materia.sqlalchemy import AsyncSession, Session
 from arcanus.materia.sqlalchemy.result import AdaptedResult, AsyncAdaptedResult
@@ -56,6 +59,28 @@ class Collections(BaseTransmuter):
     items: RelationSet[Item] = Relationships(unique=True)
     mapping: RelationMap[str, Item] = MappedRelationship()
     groups: RelationGroupMap[str, Item] = GroupedRelationship()
+
+
+def test_registry_lookup_preserves_key_and_value_types() -> None:
+    registry = BidirectonDict[str, int]({"first": 1})
+    assert assert_type(registry.get("first"), int | None) == 1
+    assert assert_type(registry.reverse.get(1), str | None) == "first"
+    registry["second"] = 2
+    assert registry.reverse[2] == "second"
+    assert registry.reverse.reverse is registry
+
+
+def test_dataclass_factory_preserves_class_type() -> None:
+    @pydantic_dataclass
+    class Record:
+        count: int
+
+    generated = make_transmuter_dataclass(Record)
+    assert_type(generated, type[Record])
+    instance = generated(count=3)
+    assert_type(instance, Record)
+    assert instance.count == 3
+    assert issubclass(generated, Record)
 
 
 def test_collection_extend_validates_dictionary_inputs() -> None:

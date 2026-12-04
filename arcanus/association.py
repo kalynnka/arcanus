@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterable, Mapping
 from collections.abc import Set as AbstractSet
 from contextvars import ContextVar, Token
 from functools import cached_property, partial, wraps
-from types import UnionType
+from types import GenericAlias, UnionType
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -217,7 +217,7 @@ class Association(Generic[A]):
 
     @cached_property
     def __validator__(self) -> TypeAdapter[A]:
-        return get_cached_adapter(self.__args__[0])
+        return cast("TypeAdapter[A]", get_cached_adapter(self.__args__[0]))
 
     @cached_property
     def used_name(self) -> str:
@@ -499,7 +499,10 @@ class RelationCollection(list[T], Association[T]):
 
     @cached_property
     def __list_validator__(self) -> TypeAdapter[list[T]]:
-        return get_cached_adapter(list[self.__args__[0]])
+        return cast(
+            "TypeAdapter[list[T]]",
+            get_cached_adapter(GenericAlias(list, self.__args__[0])),
+        )
 
     @overload
     def bless(self, value: T) -> T: ...
@@ -896,7 +899,10 @@ class RelationSet(set[T], Association[T]):
 
     @cached_property
     def __set_validator__(self) -> TypeAdapter[set[T]]:
-        return get_cached_adapter(set[self.__args__[0]])
+        return cast(
+            "TypeAdapter[set[T]]",
+            get_cached_adapter(GenericAlias(set, self.__args__[0])),
+        )
 
     @overload
     def bless(self, value: T) -> T: ...
@@ -1353,15 +1359,20 @@ class RelationMap(dict[K, T], Association[T]):
 
     @cached_property
     def __validator__(self) -> TypeAdapter[T]:
-        return get_cached_adapter(self.__args__[1])
+        return cast("TypeAdapter[T]", get_cached_adapter(self.__args__[1]))
 
     @cached_property
     def __dict_validator__(self) -> TypeAdapter[dict[K, T]]:
-        return get_cached_adapter(dict[self.__args__[0], self.__args__[1]])
+        return cast(
+            "TypeAdapter[dict[K, T]]",
+            get_cached_adapter(
+                GenericAlias(dict, (self.__args__[0], self.__args__[1]))
+            ),
+        )
 
     @cached_property
     def __key_validator__(self) -> TypeAdapter[K]:
-        return get_cached_adapter(self.__args__[0])
+        return cast("TypeAdapter[K]", get_cached_adapter(self.__args__[0]))
 
     def bless_key(self, key: Any) -> K:
         """Validate and coerce a key into the key type."""
@@ -1831,19 +1842,29 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
 
     @cached_property
     def __validator__(self) -> TypeAdapter[T]:
-        return get_cached_adapter(self.__args__[1])
+        return cast("TypeAdapter[T]", get_cached_adapter(self.__args__[1]))
 
     @cached_property
     def __list_validator__(self) -> TypeAdapter[list[T]]:
-        return get_cached_adapter(list[self.__args__[1]])
+        return cast(
+            "TypeAdapter[list[T]]",
+            get_cached_adapter(GenericAlias(list, self.__args__[1])),
+        )
 
     @cached_property
     def __dict_validator__(self) -> TypeAdapter[dict[K, list[T]]]:
-        return get_cached_adapter(dict[self.__args__[0], list[self.__args__[1]]])
+        return cast(
+            "TypeAdapter[dict[K, list[T]]]",
+            get_cached_adapter(
+                GenericAlias(
+                    dict, (self.__args__[0], GenericAlias(list, self.__args__[1]))
+                )
+            ),
+        )
 
     @cached_property
     def __key_validator__(self) -> TypeAdapter[K]:
-        return get_cached_adapter(self.__args__[0])
+        return cast("TypeAdapter[K]", get_cached_adapter(self.__args__[0]))
 
     def bless_key(self, key: Any) -> K:
         """Validate and coerce a key into the key type."""

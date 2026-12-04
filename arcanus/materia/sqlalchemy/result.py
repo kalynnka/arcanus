@@ -3,6 +3,7 @@ from __future__ import annotations
 import operator
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from functools import cached_property
+from types import GenericAlias
 from typing import (
     Any,
     Literal,
@@ -115,12 +116,12 @@ class AdaptedResult(_WithKeys, AdaptedCommon[Row[_TP]]):
             )
 
     @cached_property
-    def adapter(self) -> TypeAdapter:
+    def adapter(self) -> TypeAdapter[Any]:
         """Get the adapter for tuple results."""
-        return get_cached_adapter(tuple[*self.entities])
+        return get_cached_adapter(GenericAlias(tuple, self.entities))
 
     @cached_property
-    def scalar_adapter(self) -> TypeAdapter:
+    def scalar_adapter(self) -> TypeAdapter[Any]:
         """Get the adapter for scalar results."""
         return (
             get_cached_adapter(self.entities[0])
@@ -340,7 +341,7 @@ class AdaptedScalarResult(ScalarResult[_R]):
             self._yield_per = yp
 
     @cached_property
-    def scalar_adapter(self) -> TypeAdapter:
+    def scalar_adapter(self) -> TypeAdapter[Any]:
         """Get the adapter for scalar results."""
         return (
             get_cached_adapter(self._entities[0])
@@ -444,12 +445,12 @@ class AdaptedFrozenResult(FrozenResult[_TP]):
             self.data = result.fetchall()
 
     @cached_property
-    def adapter(self) -> TypeAdapter:
+    def adapter(self) -> TypeAdapter[Any]:
         """Get the adapter for tuple results."""
-        return get_cached_adapter(tuple[*self._entities])
+        return get_cached_adapter(GenericAlias(tuple, self._entities))
 
     @cached_property
-    def scalar_adapter(self) -> TypeAdapter:
+    def scalar_adapter(self) -> TypeAdapter[Any]:
         """Get the adapter for scalar results."""
         return (
             get_cached_adapter(self._entities[0])
@@ -516,12 +517,12 @@ class AdaptedMappingResult(_WithKeys, AdaptedCommon[RowMapping]):
             self._yield_per = yp
 
     @cached_property
-    def adapter(self) -> TypeAdapter:
+    def adapter(self) -> TypeAdapter[Any]:
         """Get the adapter for tuple results."""
-        return get_cached_adapter(tuple[*self._entities])
+        return get_cached_adapter(GenericAlias(tuple, self._entities))
 
     @cached_property
-    def scalar_adapter(self) -> TypeAdapter:
+    def scalar_adapter(self) -> TypeAdapter[Any]:
         """Get the adapter for scalar results."""
         return (
             get_cached_adapter(self._entities[0])
@@ -668,12 +669,12 @@ class AsyncAdaptedResult(_WithKeys, AsyncAdaptedCommon[Row[_TP]]):
             )
 
     @cached_property
-    def adapter(self) -> TypeAdapter:
+    def adapter(self) -> TypeAdapter[Any]:
         """Get the adapter for tuple results."""
-        return get_cached_adapter(tuple[*self.entities])
+        return get_cached_adapter(GenericAlias(tuple, self.entities))
 
     @cached_property
-    def scalar_adapter(self) -> TypeAdapter:
+    def scalar_adapter(self) -> TypeAdapter[Any]:
         """Get the adapter for scalar results."""
         return (
             get_cached_adapter(self.entities[0])
@@ -867,7 +868,7 @@ class AsyncAdaptedScalarResult(AsyncAdaptedCommon[_R]):
             self._yield_per = yp
 
     @cached_property
-    def scalar_adapter(self) -> TypeAdapter:
+    def scalar_adapter(self) -> TypeAdapter[Any]:
         """Get the adapter for scalar results."""
         return (
             get_cached_adapter(self._entities[0])
@@ -968,9 +969,9 @@ class AsyncAdaptedMappingResult(_WithKeys, AsyncAdaptedCommon[RowMapping]):
             self._yield_per = yp
 
     @cached_property
-    def adapter(self) -> TypeAdapter:
+    def adapter(self) -> TypeAdapter[Any]:
         """Get the adapter for tuple results."""
-        return get_cached_adapter(tuple[*self._entities])
+        return get_cached_adapter(GenericAlias(tuple, self._entities))
 
     def _adapt(self, row: Any) -> Any:
         """Adapt a row using TypeAdapter validation."""

@@ -7,9 +7,9 @@ from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
-    Generic,
     Self,
     TypeVar,
+    cast,
 )
 
 from pydantic import ValidationInfo
@@ -27,14 +27,14 @@ if TYPE_CHECKING:
     from arcanus.expression import Column, Expression, Order
 
 M = TypeVar("M")
-A = TypeVar("A", bound="Association")
+A = TypeVar("A", bound="Association[Any]")
 T = TypeVar("T", bound="Transmuter")
 
 K = TypeVar("K")
 V = TypeVar("V")
 
 
-class BidirectonDict(dict, Generic[K, V]):
+class BidirectonDict(dict[K, V]):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._reverse: BidirectonDict[V, K] | None = None
@@ -110,11 +110,11 @@ class BaseMateria:
             self.token = None
 
     def __getitem__(
-        self, transmuter: TransmuterMetaclass
+        self, transmuter: type[Transmuter] | TransmuterMetaclass
     ) -> type[TransmuterProxied] | None:
-        return self.formulars.get(transmuter)
+        return self.formulars.get(cast("type[Transmuter]", transmuter))
 
-    def __contains__(self, transmuter: TransmuterMetaclass) -> bool:
+    def __contains__(self, transmuter: type[Transmuter] | TransmuterMetaclass) -> bool:
         return transmuter in self.formulars
 
     def bless(self, materia: Any):
@@ -172,13 +172,13 @@ class BaseMateria:
     ) -> A:
         return association
 
-    def load_association(self, association: Association) -> Any:
+    def load_association(self, association: Association[Any]) -> Any:
         raise NotImplementedError()
 
-    async def aload_association(self, association: Association) -> Any:
+    async def aload_association(self, association: Association[Any]) -> Any:
         raise NotImplementedError()
 
-    def association_loaded(self, association: Association) -> bool:
+    def association_loaded(self, association: Association[Any]) -> bool:
         """Whether reading *association* from its provider cannot fire a load.
 
         Materias with lazy loading (e.g. SQLAlchemy) override this; for
@@ -236,10 +236,10 @@ class NoOpMateria(BaseMateria):
             self.expression_compiler = JsonExpressionCompiler()
             NoOpMateria._initialized = True
 
-    def load_association(self, association: Association):
+    def load_association(self, association: Association[Any]):
         return
 
-    async def aload_association(self, association: Association) -> Any:
+    async def aload_association(self, association: Association[Any]) -> Any:
         return
 
     def bless(self, materia: Any = None):

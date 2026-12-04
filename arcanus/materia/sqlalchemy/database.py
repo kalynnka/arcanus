@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import builtins
 import operator
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Sequence
 from functools import reduce
-from types import TracebackType, UnionType
+from types import GenericAlias, TracebackType, UnionType
 from typing import (
     Annotated,
     Any,
@@ -177,7 +178,11 @@ def resolve_statement_entities(statement: Executable) -> list[Any]:
             ):
                 # Bundle types (For example, used by selectinload for pk grouping) return tuple[*]
                 if type is Bundle:
-                    entities.append(tuple[*(e.type.python_type for e in expr.exprs)])
+                    entities.append(
+                        GenericAlias(
+                            tuple, tuple(e.type.python_type for e in expr.exprs)
+                        )
+                    )
                 else:
                     transmuter = active_materia.get().formulars.reverse.get(type)
                     if transmuter:
@@ -194,9 +199,14 @@ def resolve_statement_entities(statement: Executable) -> list[Any]:
                             entities.append(object)
     elif isinstance(statement, (Insert, Update, Delete)) and statement._returning:
         for item in statement._returning:
-            if transmuter := active_materia.get().formulars.reverse.get(
-                item.entity_namespace
-            ):
+            namespace = item.entity_namespace
+            formulars = active_materia.get().formulars.reverse
+            transmuter = (
+                formulars[cast("type[TransmuterProxied]", namespace)]
+                if namespace in formulars
+                else None
+            )
+            if transmuter:
                 entities.append(transmuter)
             else:
                 try:
@@ -426,7 +436,7 @@ class Session(SqlalchemySession):
 
     def _save_or_update_state(
         self,
-        state: InstanceState,
+        state: InstanceState[Any],
     ) -> None:
         state._orphaned_outside_of_session = False
         self._save_or_update_impl(state)
@@ -704,7 +714,7 @@ class Session(SqlalchemySession):
         *,
         options: Sequence[ORMOption] | None = None,
         execution_options: OrmExecuteOptionsParameter = util.EMPTY_DICT,
-    ) -> list[_T | None]:
+    ) -> builtins.list[_T | None]:
         """Bulk version of Session.get. Each element in idents should be
         exactly the same format as Session.get's ident parameter.
 
@@ -714,8 +724,8 @@ class Session(SqlalchemySession):
         if not idents:
             return []
 
-        mapper = inspect(active_materia.get()[entity])
-        pk_columns = mapper.primary_key  # pyright: ignore[reportOptionalMemberAccess]
+        mapper = inspect(active_materia.get()[entity], raiseerr=True)
+        pk_columns = mapper.primary_key
 
         if len(pk_columns) == 1:
             # Build the WHERE clause based on single or composite PK
@@ -877,8 +887,9 @@ class AsyncSession(SqlalchemyAsyncSession):
         return session
 
     async def __aenter__(self) -> Self:
-        self._validation_context_manager = validation_context(self._validation_context)
-        self._validation_context_manager.__enter__()
+        manager = validation_context(self._validation_context)
+        self._validation_context_manager = manager
+        manager.__enter__()
         await super().__aenter__()
         return self
 
@@ -1027,7 +1038,7 @@ class AsyncSession(SqlalchemyAsyncSession):
         *,
         options: Sequence[ORMOption] | None = None,
         execution_options: OrmExecuteOptionsParameter = util.EMPTY_DICT,
-    ) -> list[_T | None]:
+    ) -> builtins.list[_T | None]:
         return await util.greenlet_spawn(
             self.transmuter_session.bulk,
             entity,

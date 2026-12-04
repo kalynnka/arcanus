@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from arcanus.materia.base import BaseMateria
 
@@ -38,8 +38,8 @@ class RedisMateria(BaseMateria):
 
         return decorator
 
-    def load_association(self, association: Association) -> None:
+    def load_association(self, association: Association[Any]) -> None:
         return
 
-    async def aload_association(self, association: Association) -> None:
+    async def aload_association(self, association: Association[Any]) -> None:
         return

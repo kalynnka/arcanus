@@ -7,6 +7,7 @@ from datetime import datetime
 from functools import cached_property
 from types import UnionType, prepare_class
 from typing import (
+    TYPE_CHECKING,
     Any,
     ClassVar,
     Generic,
@@ -43,6 +44,9 @@ from arcanus.base import (
     transmuter_type,
 )
 from arcanus.expression import Column, Expression, Order, and_, or_
+
+if TYPE_CHECKING:
+    from typing_extensions import TypeForm
 
 P = TypeVar("P")
 R = TypeVar("R")
@@ -724,7 +728,7 @@ class Ordering(RootModel[tuple[str, ...]], Generic[P]):
                 f"{cls.__name__}[{generic_model_type.__name__}]",
                 __base__=cls,
                 __module__=cls.__module__,
-                root=(root_type, Field(default=())),
+                root=(cast("TypeForm[tuple[str, ...]]", root_type), Field(default=())),
             ),
         )
         cast(Any, model).generic_model = generic_model_type

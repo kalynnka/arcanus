@@ -25,16 +25,18 @@ from weakref import WeakKeyDictionary, ref
 from pydantic import (
     BaseModel,
     ConfigDict,
+    ModelWrapValidatorHandler,
     ValidationError,
     ValidationInfo,
-    ValidatorFunctionWrapHandler,
     create_model,
     model_validator,
 )
+from pydantic._internal._decorators import DecoratorInfos
 from pydantic._internal._generics import PydanticGenericMetadata
 from pydantic._internal._model_construction import ModelMetaclass, NoInitField
 from pydantic._internal._namespace_utils import MappingNamespace
 from pydantic.fields import Field, FieldInfo, PrivateAttr
+from pydantic.plugin._schema_validator import PluggableSchemaValidator
 from pydantic_core import SchemaValidator
 
 from arcanus.annotation import Identity, Transient, TransientMap
@@ -71,7 +73,7 @@ validated: ContextVar[ValidationContextT] = ContextVar(
 
 @contextlib.contextmanager
 def validation_context(
-    context: WeakKeyDictionary | None = None,
+    context: ValidationContextT | None = None,
 ) -> Generator[ValidationContextT, None, None]:
     validated_ = context if context is not None else WeakKeyDictionary()
     token = validated.set(validated_)
@@ -221,7 +223,7 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
 
     if TYPE_CHECKING:
         __pydantic_fields__: ClassVar[dict[str, FieldInfo]]
-        __pydantic_validator__: ClassVar[SchemaValidator]
+        __pydantic_validator__: ClassVar[SchemaValidator | PluggableSchemaValidator]
         __transmuter_is_dataclass__: ClassVar[bool]
         __transmuter_complete__: ClassVar[bool]
         __transmuter_provider__: ClassVar[type[TransmuterProxied] | None]
@@ -368,7 +370,7 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
     def model_formulate(
         cls,
         data: Any,
-        handler: ValidatorFunctionWrapHandler,
+        handler: ModelWrapValidatorHandler[Self],
         info: ValidationInfo,
     ) -> Self:
         # Get materia once to avoid repeated ContextVar lookups
@@ -387,19 +389,18 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
         if isinstance(data, cls):
             return handler(data)
 
-        provider = materia[cls]  # type: ignore[assignment]
+        provider = materia[cls]
         if provider is not None and isinstance(data, provider):
             context = validated.get()
             cached = context.get(data)
-            instance = cached or data.transmuter_proxy  # pyright: ignore[reportAssignmentType]
+            existing = cached or data.transmuter_proxy
 
             # Polymorphic narrowing (provider path): the cached/proxy
             # instance may be a parent or sibling schema when cls expects a
             # more specific child type.  Force re-validation so the correct
             # concrete schema is produced.
-            needs_narrowing = instance is not None and not isinstance(instance, cls)
-            if needs_narrowing:
-                instance = None  # pyright: ignore[reportAssignmentType]
+            needs_narrowing = existing is not None and not isinstance(existing, cls)
+            instance = existing if isinstance(existing, cls) else None
 
             if instance is None or instance.__transmuter_revalidating__:
                 loaded = materia.transmuter_before_validator(cls, data, info)
@@ -441,7 +442,7 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
 
         else:
             # Normal validation
-            instance: Self = handler(data)
+            instance = handler(data)
             if provider is not None:
                 model_associations = cls.model_associations
                 provider_values: dict[str, Any] = {}
@@ -468,7 +469,7 @@ class Transmuter(metaclass=TransmuterTypingMetaclass):
         if fields_set is None:
             fields_set = set(cls.__pydantic_fields__.keys())
         for name in cls.model_associations.keys() & fields_set:
-            association: Association = object.__getattribute__(instance, name)
+            association: Association[Any] = object.__getattribute__(instance, name)
             association.prepare(instance, name)
 
         return instance
@@ -548,6 +549,7 @@ class TransmuterMetaclass(TransmuterTypingMetaclass, ModelMetaclass):
 
     if TYPE_CHECKING:
         __pydantic_fields__: dict[str, FieldInfo]
+        __pydantic_decorators__: DecoratorInfos
 
         model_config: ConfigDict
 
@@ -987,7 +989,7 @@ class BaseTransmuter(Transmuter, BaseModel, metaclass=TransmuterMetaclass):
             for name in (
                 cls.model_associations.keys() & instance.__pydantic_fields_set__
             ):
-                association: Association = object.__getattribute__(instance, name)
+                association: Association[Any] = object.__getattribute__(instance, name)
                 association.prepare(instance, name)
             return instance  # type: ignore[return-value]
 
@@ -1020,7 +1022,7 @@ class BaseTransmuter(Transmuter, BaseModel, metaclass=TransmuterMetaclass):
                 object.__setattr__(instance, "__transmuter_revalidating__", False)
 
         for name in cls.model_associations.keys() & instance.__pydantic_fields_set__:
-            association: Association = object.__getattribute__(instance, name)
+            association: Association[Any] = object.__getattribute__(instance, name)
             association.prepare(instance, name)
 
         return instance  # type: ignore[return-value]

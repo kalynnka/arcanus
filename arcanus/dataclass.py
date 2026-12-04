@@ -41,6 +41,7 @@ from typing import (
     Any,
     Literal,
     TypeVar,
+    cast,
     dataclass_transform,
     overload,
 )
@@ -94,7 +95,9 @@ def _rebuild_transmuter_dataclass(cls: TransmuterMetaclass) -> bool:
     types_ns = vars(module) if module else None
     assignment_handler = cls.__setattr__
     try:
-        pydantic_rebuild_dataclass(cls, force=True, _types_namespace=types_ns)  # type: ignore[arg-type]
+        pydantic_rebuild_dataclass(
+            cast("type[PydanticDataclass]", cls), force=True, _types_namespace=types_ns
+        )
     except PydanticUndefinedAnnotation:
         return False
     # Pydantic 2.11 replaces __setattr__ with a setter using the rebuilt validator.
@@ -165,7 +168,9 @@ def rebuild_dataclass(
     types_ns = _types_namespace or (vars(module) if module else None)
     assignment_handler = cls.__setattr__
     try:
-        pydantic_rebuild_dataclass(cls, force=force, _types_namespace=types_ns)  # type: ignore[arg-type]
+        pydantic_rebuild_dataclass(
+            cast("type[PydanticDataclass]", cls), force=force, _types_namespace=types_ns
+        )
     except PydanticUndefinedAnnotation:
         if raise_errors:
             raise
@@ -180,7 +185,7 @@ def rebuild_dataclass(
     return True
 
 
-def make_transmuter_dataclass(cls: type[PydanticDataclass]) -> type:
+def make_transmuter_dataclass(cls: type[_T]) -> type[_T]:
     """Create a transmuter subclass from a pydantic dataclass.
 
     The input *cls* must be a valid ``@pydantic.dataclasses.dataclass``.
@@ -204,7 +209,7 @@ def make_transmuter_dataclass(cls: type[PydanticDataclass]) -> type:
     if isinstance(cls, TransmuterMetaclass) and getattr(
         cls, "__transmuter_complete__", False
     ):
-        return cls
+        return cast("type[_T]", cls)
 
     # Create a subclass that mixes in the transmuter mixin.
     # TransmuterMetaclass.__new__ takes the dataclass path (type.__new__)
@@ -241,13 +246,15 @@ def make_transmuter_dataclass(cls: type[PydanticDataclass]) -> type:
         namespace["__setattr__"] = wrap_dataclass_assignment(
             type.__getattribute__(cls, "__setattr__")
         )
-    new_cls = TransmuterMetaclass(cls.__name__, bases, namespace)
+    new_cls = cast(
+        TransmuterMetaclass, TransmuterMetaclass(cls.__name__, bases, namespace)
+    )
     new_cls.__module__ = cls.__module__
     new_cls.__qualname__ = cls.__qualname__
 
     # Re-scan decorators so model_formulate from Transmuter
     # is included, then rebuild the pydantic schema in-place.
-    new_cls.__pydantic_decorators__ = DecoratorInfos.build(new_cls)  # type: ignore[attr-defined]
+    new_cls.__pydantic_decorators__ = DecoratorInfos.build(new_cls)
 
     # Early-bind the name in module globals so that forward references
     # from other (deferred) transmuters can resolve this class.
@@ -262,7 +269,7 @@ def make_transmuter_dataclass(cls: type[PydanticDataclass]) -> type:
     # may have become available in the module namespace.
     _retry_deferred_transmuters()
 
-    return new_cls
+    return cast("type[_T]", new_cls)
 
 
 @dataclass_transform(field_specifiers=(Field, PrivateAttr))
@@ -331,7 +338,7 @@ def dataclass(
     """
 
     def process(cls: type[_T]) -> type[_T]:
-        inner_cls: Any = cls
+        inner_cls = cls
         # Step 1: ensure it's a pydantic dataclass
         if not is_pydantic_dataclass(inner_cls):
             inner_cls = pdc_dataclass(
@@ -347,7 +354,10 @@ def dataclass(
                 slots=slots,
             )
         # Step 2: convert to transmuter
-        return make_transmuter_dataclass(inner_cls)  # type: ignore[return-value]
+        return cast(
+            "type[_T]",
+            make_transmuter_dataclass(cast("type[PydanticDataclass]", inner_cls)),
+        )
 
     if _cls is not None:
         return process(_cls)
