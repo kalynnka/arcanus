@@ -29,6 +29,7 @@ from pydantic import (
     PrivateAttr,
     RootModel,
     create_model,
+    field_validator,
     model_validator,
 )
 from pydantic._internal import _forward_ref, _generics, _typing_extra, _utils
@@ -128,6 +129,33 @@ class TextCriteria(ExactCriteria[S]):
         ("ilike", "ilike"),
         ("not_like", "not_like"),
     )
+    autoescape_operators: ClassVar[frozenset[str]] = frozenset(
+        {
+            "contains",
+            "not_contains",
+            "starts_with",
+            "ends_with",
+        }
+    )
+
+    @field_validator(
+        "contains", "not_contains", "starts_with", "ends_with", mode="before"
+    )
+    @classmethod
+    def unwrap_autoescape_payload(
+        cls, value: str | dict[str, str | bool] | None
+    ) -> str | dict[str, str | bool] | None:
+        if (
+            isinstance(value, dict)
+            and "value" in value
+            and value.get("autoescape") is True
+            and set(value) <= {"value", "autoescape", "escape"}
+            and ("escape" not in value or isinstance(value["escape"], str))
+        ):
+            unwrapped = value["value"]
+            if isinstance(unwrapped, str):
+                return unwrapped
+        return value
 
 
 class NumericCriteria(ExactCriteria[N]):
@@ -486,8 +514,17 @@ class ScalarCriteria(ModelGeneric[P]):
                     Column[CriteriaValue],
                     generic_model[name],
                 )
+                autoescape_operators = (
+                    value.autoescape_operators
+                    if isinstance(value, TextCriteria)
+                    else frozenset()
+                )
                 column_expressions = [
-                    column.operate(operator, operator_value)
+                    column.operate(
+                        operator,
+                        operator_value,
+                        autoescape=operator in autoescape_operators,
+                    )
                     for attribute, operator in value.criteria_operators
                     if (operator_value := getattr(value, attribute)) is not None
                 ]

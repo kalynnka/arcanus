@@ -358,7 +358,7 @@ def test_criteria_expressions_property_returns_arcanus_expressions():
 
     assert expressions is criteria.expressions
     assert tuple(expression.dump() for expression in expressions) == (
-        {"name": {"contains": "Ada"}},
+        {"name": {"contains": {"value": "Ada", "autoescape": True}}},
         {"field": {"eq": "Physics"}},
         {"not": {"id": {"in": [1, 2]}}},
     )
@@ -410,7 +410,7 @@ def test_cursor_payload_bookmark_is_separate_from_paged_criteria():
         bookmark_expression = decoded.bookmark.expression
 
     assert tuple(expression.dump() for expression in criteria_expressions) == (
-        {"name": {"starts_with": "Ada"}},
+        {"name": {"starts_with": {"value": "Ada", "autoescape": True}}},
     )
     assert bookmark_expression is not None
     assert bookmark_expression.dump() == {"id": {"gt": 123}}
@@ -426,7 +426,9 @@ def test_upper_criteria_handles_scalar_field_expression_translation():
     with sqlalchemy_materia:
         expressions = criteria.expressions
         assert expressions
-        assert expressions[0].dump() == {"name": {"contains": "Ada"}}
+        assert expressions[0].dump() == {
+            "name": {"contains": {"value": "Ada", "autoescape": True}}
+        }
 
 
 def test_cursor_from_expression_round_trips_payload_and_token():
@@ -779,3 +781,85 @@ def test_bookmark_without_identity_still_requires_tiebreak():
 
     with pytest.raises(PydanticCustomError, match="non-null unique tiebreak"):
         Cursor[Draft].bookmark_from_item(draft, (Draft["label"].asc(),))
+
+
+def test_text_criteria_autoescapes_substring_operators_but_not_like():
+    criteria = Criteria[Author].model_validate(
+        {
+            "name": {
+                "contains": "50%_",
+                "not_contains": "bad%",
+                "starts_with": "a_b",
+                "ends_with": "100%",
+                "like": "Ada%",
+                "ilike": "ada%",
+                "not_like": "%bot",
+            }
+        }
+    )
+
+    assert tuple(expression.dump() for expression in criteria.expressions) == (
+        {"name": {"contains": {"value": "50%_", "autoescape": True}}},
+        {"name": {"not_contains": {"value": "bad%", "autoescape": True}}},
+        {"name": {"starts_with": {"value": "a_b", "autoescape": True}}},
+        {"name": {"ends_with": {"value": "100%", "autoescape": True}}},
+        {"name": {"like": "Ada%"}},
+        {"name": {"ilike": "ada%"}},
+        {"name": {"not_like": "%bot"}},
+    )
+
+
+def test_text_criteria_round_trips_autoescape_expressions_through_cursor():
+    with sqlalchemy_materia:
+        cursor = Cursor[Author].from_expressions(
+            expressions=(
+                Author["name"].contains("50%_", autoescape=True),
+                Author["name"].starts_with("a_b%", escape="^", autoescape=True),
+            ),
+            bookmark=Author["id"] > 10,
+            order_bys=(Author["id"].asc(),),
+            limit=20,
+        )
+    decoded = Cursor[Author](str(cursor))
+
+    assert decoded.criteria is not None
+    assert decoded.criteria.model_dump(
+        mode="json", by_alias=True, exclude_none=True
+    ) == {
+        "and": [
+            {"name": {"contains": "50%_"}},
+            {"name": {"starts_with": "a_b%"}},
+        ]
+    }
+    assert tuple(expression.dump() for expression in decoded.criteria.expressions) == (
+        {"name": {"contains": {"value": "50%_", "autoescape": True}}},
+        {"name": {"starts_with": {"value": "a_b%", "autoescape": True}}},
+    )
+
+
+def test_text_criteria_rejects_non_autoescape_or_malformed_pattern_payloads():
+    criteria_model = Criteria[Author]
+
+    invalid_payloads: tuple[dict[str, object], ...] = (
+        {"name": {"contains": {"value": "50/%", "escape": "/"}}},
+        {"name": {"contains": {"value": "50%", "autoescape": False}}},
+        {"name": {"contains": {"value": "50%"}}},
+        {"name": {"contains": {"value": 123, "autoescape": True}}},
+        {"name": {"contains": {"value": "50%", "autoescape": True, "extra": 1}}},
+        {"name": {"contains": {"value": "50%", "escape": True, "autoescape": True}}},
+        {"name": {"like": {"value": "50/%", "escape": "/"}}},
+    )
+    for payload in invalid_payloads:
+        with pytest.raises(ValidationError):
+            criteria_model.model_validate(payload)
+
+
+def test_text_criteria_json_schema_keeps_plain_string_fields():
+    schema = Criteria[Author].model_json_schema(by_alias=True)
+    text_def = schema["$defs"]["TextCriteria_str_"]
+
+    for field_name in ("contains", "not_contains", "starts_with", "ends_with"):
+        assert text_def["properties"][field_name]["anyOf"] == [
+            {"type": "string"},
+            {"type": "null"},
+        ]
