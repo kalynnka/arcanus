@@ -28,8 +28,11 @@ from pydantic import (
     Field,
     PrivateAttr,
     RootModel,
+    ValidationInfo,
     create_model,
+    field_validator,
     model_validator,
+    with_config,
 )
 from pydantic._internal import _forward_ref, _generics, _typing_extra, _utils
 from pydantic._internal._generics import _get_caller_frame_info
@@ -43,7 +46,15 @@ from arcanus.base import (
     provided_computed_fields,
     transmuter_type,
 )
-from arcanus.expression import Column, Expression, Order, and_, or_
+from arcanus.expression import (
+    Column,
+    Expression,
+    Order,
+    PatternOptions,
+    and_,
+    or_,
+    pattern_options,
+)
 
 if TYPE_CHECKING:
     from typing_extensions import TypeForm
@@ -101,18 +112,23 @@ class ExactCriteria(BaseCriteria[T]):
     )
 
 
+@with_config(ConfigDict(extra="forbid", strict=True))
+class TextPattern(PatternOptions, Generic[S]):
+    value: S
+
+
 class TextCriteria(ExactCriteria[S]):
     lt: S | None = None
     le: S | None = None
     gt: S | None = None
     ge: S | None = None
-    contains: S | None = None
-    not_contains: S | None = None
-    starts_with: S | None = None
-    ends_with: S | None = None
-    like: S | None = None
-    ilike: S | None = None
-    not_like: S | None = None
+    contains: S | TextPattern[S] | None = None
+    not_contains: S | TextPattern[S] | None = None
+    starts_with: S | TextPattern[S] | None = None
+    ends_with: S | TextPattern[S] | None = None
+    like: S | TextPattern[S] | None = None
+    ilike: S | TextPattern[S] | None = None
+    not_like: S | TextPattern[S] | None = None
 
     criteria_operators: ClassVar[tuple[tuple[str, str], ...]] = (
         *ExactCriteria.criteria_operators,
@@ -128,6 +144,42 @@ class TextCriteria(ExactCriteria[S]):
         ("ilike", "ilike"),
         ("not_like", "not_like"),
     )
+    autoescape_operators: ClassVar[frozenset[str]] = frozenset(
+        {
+            "contains",
+            "not_contains",
+            "starts_with",
+            "ends_with",
+        }
+    )
+
+    @field_validator(
+        "contains",
+        "not_contains",
+        "starts_with",
+        "ends_with",
+        "like",
+        "ilike",
+        "not_like",
+    )
+    @classmethod
+    def validate_pattern(
+        cls, value: S | TextPattern[S] | None, info: ValidationInfo
+    ) -> S | TextPattern[S] | None:
+        if isinstance(value, dict) and info.field_name is not None:
+            pattern_options(
+                info.field_name,
+                escape=value.get("escape"),
+                autoescape=value.get("autoescape", False),
+            )
+        elif (
+            isinstance(value, str)
+            and info.field_name in cls.autoescape_operators
+            and isinstance(info.context, dict)
+            and info.context.get("from_expressions") is True
+        ):
+            return {"value": value, "autoescape": False}
+        return value
 
 
 class NumericCriteria(ExactCriteria[N]):
@@ -486,12 +538,27 @@ class ScalarCriteria(ModelGeneric[P]):
                     Column[CriteriaValue],
                     generic_model[name],
                 )
-                column_expressions = [
-                    column.operate(operator, operator_value)
-                    for attribute, operator in value.criteria_operators
-                    if (operator_value := getattr(value, attribute)) is not None
-                ]
-                expressions.extend(column_expressions)
+                for attribute, operator in value.criteria_operators:
+                    operator_value = getattr(value, attribute)
+                    if operator_value is None:
+                        continue
+                    escape = None
+                    autoescape = False
+                    if isinstance(value, TextCriteria):
+                        if isinstance(operator_value, dict):
+                            escape = operator_value.get("escape")
+                            autoescape = operator_value.get("autoescape", False)
+                            operator_value = operator_value["value"]
+                        else:
+                            autoescape = operator in value.autoescape_operators
+                    expressions.append(
+                        column.operate(
+                            operator,
+                            operator_value,
+                            escape=escape,
+                            autoescape=autoescape,
+                        )
+                    )
 
         return tuple(expressions)
 
@@ -1014,7 +1081,10 @@ class Cursor(RootModel[str], Generic[P]):
             else and_(criteria_expressions)
         )
         criteria = (
-            criteria_model.model_validate(criteria_expression.dump())
+            criteria_model.model_validate(
+                criteria_expression.dump(),
+                context={"from_expressions": True},
+            )
             if criteria_expression is not None
             else None
         )

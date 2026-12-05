@@ -493,6 +493,100 @@ class TestSessionHelpers:
                 "Compiler Tree B",
             ]
 
+    def test_sqlalchemy_pattern_escape_and_autoescape_execution(self, engine: Engine):
+        """Test escape and autoescape match literal LIKE wildcards in SQL queries."""
+        with Session(engine) as session:
+            session.add_all(
+                [
+                    Category(name="AutoEsc 100%_Alpha", description="plain"),
+                    Category(name="AutoEsc 100X_Alpha", description="plain"),
+                    Category(name="AutoEsc 100%YAlpha", description="plain"),
+                    Category(name="AutoEsc Plain", description="100%_Match"),
+                    Category(name="AutoEsc Plain2", description="100XYMatch"),
+                    Category(name="AutoEsc Hat^%_End", description="other"),
+                ]
+            )
+            session.flush()
+
+            query = "100%_"
+            matched = session.list(
+                Category,
+                order_bys=[Category["name"].asc()],
+                expressions=[
+                    Category["name"].icontains(query, autoescape=True)
+                    | Category["description"].icontains(query, autoescape=True)
+                ],
+            )
+            assert [category.name for category in matched] == [
+                "AutoEsc 100%_Alpha",
+                "AutoEsc Plain",
+            ]
+
+            custom_escaped = session.list(
+                Category,
+                expressions=[
+                    Category["name"].starts_with(
+                        "AutoEsc Hat^%_", escape="^", autoescape=True
+                    )
+                ],
+            )
+            assert [category.name for category in custom_escaped] == [
+                "AutoEsc Hat^%_End"
+            ]
+
+            ends_escaped = session.list(
+                Category,
+                expressions=[Category["name"].iendswith("%_end", autoescape=True)],
+            )
+            assert [category.name for category in ends_escaped] == ["AutoEsc Hat^%_End"]
+
+            like_escaped = session.list(
+                Category,
+                expressions=[Category["name"].like("AutoEsc 100/%/_%", escape="/")],
+            )
+            assert [category.name for category in like_escaped] == [
+                "AutoEsc 100%_Alpha"
+            ]
+
+            not_contains_escaped = session.list(
+                Category,
+                order_bys=[Category["name"].asc()],
+                expressions=[
+                    Category["name"].starts_with("AutoEsc 100"),
+                    Category["name"].not_contains("100%_", autoescape=True),
+                ],
+            )
+            assert [category.name for category in not_contains_escaped] == [
+                "AutoEsc 100%YAlpha",
+                "AutoEsc 100X_Alpha",
+            ]
+
+            criteria = Criteria[Category].model_validate(
+                {"name": {"contains": "100%_"}}
+            )
+            criteria_matched = session.list(
+                Category,
+                order_bys=[Category["name"].asc()],
+                expressions=criteria.expressions,
+            )
+            assert [category.name for category in criteria_matched] == [
+                "AutoEsc 100%_Alpha"
+            ]
+
+            wildcard_criteria = Criteria[Category].model_validate(
+                {"name": {"like": "AutoEsc 100%"}}
+            )
+            wildcard_matched = session.list(
+                Category,
+                order_bys=[Category["name"].asc()],
+                expressions=wildcard_criteria.expressions,
+            )
+            assert [category.name for category in wildcard_matched] == [
+                "AutoEsc 100%YAlpha",
+                "AutoEsc 100%_Alpha",
+                "AutoEsc 100X_Alpha",
+            ]
+
     def test_column_expression_and_order_interop_with_native_sqlalchemy(
         self, engine: Engine
     ):

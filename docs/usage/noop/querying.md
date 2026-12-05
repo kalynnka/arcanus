@@ -157,7 +157,9 @@ Author["name"].ends_with("mov")  # authors.name LIKE '%' || 'mov'
 ```
 
 Also available: `not_like`, `not_ilike`, `not_contains`, the case-insensitive `icontains` /
-`istartswith` / `iendswith`, and `match` / `regexp_match`.
+`istartswith` / `iendswith`, and `match` / `regexp_match`. The `like` family accepts `escape=...`,
+and the `contains` / `starts_with` / `ends_with` family accepts `escape=...` and `autoescape=True`
+to match literal `%` and `_` characters safely.
 
 ### Membership
 
@@ -283,8 +285,15 @@ Criteria[Author].model_json_schema(by_alias=True)  # full JSON Schema, for OpenA
 one field (e.g. `{"name": {"gt": "Ada", "lt": "Grace"}}`) are `AND`ed too. Reach for the explicit
 `and` / `or` / `not` keys — which nest recursively — when you need anything other than that default
 conjunction. Each scalar field accepts only the operators valid for its type, and `Literal` fields
-are restricted to their allowed values. To filter one layer into a relationship, use `NestedCriteria`,
-which maps relationship keys to `.any()` / `.has()`.
+are restricted to their allowed values. For text fields, `contains`, `not_contains`, `starts_with`,
+and `ends_with` accept plain strings with `autoescape=True` so client input matches literal `%`
+and `_` characters, while `like`, `ilike`, and `not_like` keep wildcard semantics. Pattern operators
+also accept an object such as `{"value": "100/%", "escape": "/"}` or
+`{"value": "100%", "autoescape": false}`. These objects default to `autoescape=False`;
+the `like` family only supports `escape`. `Cursor.from_expressions()` preserves these options,
+including the wildcard behavior of expressions that use the default `autoescape=False`.
+To filter one layer into a relationship, use `NestedCriteria`, which maps relationship keys to
+`.any()` / `.has()`.
 
 ### Validation is just Pydantic
 

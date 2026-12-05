@@ -726,6 +726,44 @@ class TestAsyncSessionHelpers:
             ]
 
     @pytest.mark.asyncio
+    async def test_async_sqlalchemy_pattern_escape_and_autoescape_execution(
+        self, async_engine: AsyncEngine
+    ):
+        """Test escape and autoescape match literal LIKE wildcards in async queries."""
+        async with AsyncSession(async_engine) as session:
+            session.add_all(
+                [
+                    Category(name="AsyncEsc 100%_Alpha", description="plain"),
+                    Category(name="AsyncEsc 100X_Alpha", description="plain"),
+                    Category(name="AsyncEsc Plain", description="100%_Match"),
+                    Category(name="AsyncEsc Plain2", description="100XYMatch"),
+                ]
+            )
+            await session.flush()
+
+            query = "100%_"
+            matched = await session.list(
+                Category,
+                order_bys=[Category["name"].asc()],
+                expressions=[
+                    Category["name"].icontains(query, autoescape=True)
+                    | Category["description"].icontains(query, autoescape=True)
+                ],
+            )
+            assert [category.name for category in matched] == [
+                "AsyncEsc 100%_Alpha",
+                "AsyncEsc Plain",
+            ]
+
+            ilike_escaped = await session.list(
+                Category,
+                expressions=[Category["name"].ilike("asynceSc 100/%/_%", escape="/")],
+            )
+            assert [category.name for category in ilike_escaped] == [
+                "AsyncEsc 100%_Alpha"
+            ]
+
+    @pytest.mark.asyncio
     async def test_async_column_expression_and_order_interop_with_native_sqlalchemy(
         self, async_engine: AsyncEngine
     ):

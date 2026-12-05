@@ -15,7 +15,7 @@ from typing import (
 from pydantic import ValidationInfo
 from pydantic_core import core_schema
 
-from arcanus.expression import ExpressionCompiler, dump
+from arcanus.expression import ExpressionCompiler, dump, pattern_options
 
 if TYPE_CHECKING:
     from arcanus.association import Association
@@ -198,9 +198,21 @@ class JsonExpressionCompiler(ExpressionCompiler[object, str]):
     method mirrors the matching branch of ``Expression.dump`` / ``Order.dump``.
     """
 
-    def apply(self, column: Column[Any], operator: str, value: object) -> object:
+    def apply(
+        self,
+        column: Column[Any],
+        operator: str,
+        value: object,
+        *,
+        escape: str | None = None,
+        autoescape: bool = False,
+    ) -> object:
         key = "in" if operator == "in_" else operator
-        return {column.used_name: {key: dump(value)}}
+        dumped_value = dump(value)
+        options = pattern_options(operator, escape=escape, autoescape=autoescape)
+        if options:
+            return {column.used_name: {key: {"value": dumped_value, **options}}}
+        return {column.used_name: {key: dumped_value}}
 
     def and_(self, expressions: tuple[object, ...]) -> object:
         return {"and": list(expressions)}

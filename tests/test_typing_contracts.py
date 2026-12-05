@@ -491,6 +491,7 @@ def test_async_session_validates_sync_session_type() -> None:
 
 
 if TYPE_CHECKING:
+    from arcanus.expression import Column, Expression
 
     async def check_redis_result_types(client: Redis, async_client: AsyncRedis) -> None:
         assert_type(client.tget(Item, 1), Item | None)
@@ -499,7 +500,7 @@ if TYPE_CHECKING:
         assert_type(await async_client.tmget(Item, 1, 2), list[Item | None])
 
     async def check_statement_types(
-        session: Session, async_session: AsyncSession
+        session: Session, async_session: AsyncSession, column: Column[str]
     ) -> None:
         statement = select(models.Author.id, models.Author.name)
         assert_type(session.execute(statement), Result[tuple[int, str]])
@@ -509,3 +510,22 @@ if TYPE_CHECKING:
             session.execute(update(models.Author).returning(models.Author.id)),
             Result[tuple[int]],
         )
+        assert_type(column.like("a/%", escape="/"), Expression[bool])
+        assert_type(column.ilike("a/%", escape="/"), Expression[bool])
+        assert_type(column.not_like("a/%", escape="/"), Expression[bool])
+        assert_type(column.not_ilike("a/%", escape="/"), Expression[bool])
+        assert_type(column.contains("a%b", autoescape=True), Expression[bool])
+        assert_type(
+            column.icontains("a%b", escape="^", autoescape=True), Expression[bool]
+        )
+        assert_type(column.not_contains("a_b", autoescape=True), Expression[bool])
+        assert_type(column.starts_with("a_", autoescape=True), Expression[bool])
+        assert_type(
+            column.startswith("a_", escape="/", autoescape=True), Expression[bool]
+        )
+        assert_type(column.istartswith("a_", autoescape=True), Expression[bool])
+        assert_type(column.ends_with("a%", autoescape=True), Expression[bool])
+        assert_type(
+            column.endswith("a%", escape="/", autoescape=True), Expression[bool]
+        )
+        assert_type(column.iendswith("a%", autoescape=True), Expression[bool])

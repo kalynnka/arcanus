@@ -245,6 +245,10 @@ def test_order_objects_from_columns():
 
 class NativeRecorder:
     __hash__ = object.__hash__
+    recorded: tuple[object, ...] | None
+
+    def __init__(self, recorded: tuple[object, ...] | None = None) -> None:
+        self.recorded = recorded
 
     def __eq__(self, value: object) -> object:  # type: ignore[ty:incompatible-method-override]
         return ("eq", value)
@@ -262,7 +266,7 @@ class NativeRecorder:
         return ("or", value)
 
     def __invert__(self) -> object:
-        return ("not",)
+        return ("not", self.recorded) if self.recorded is not None else ("not",)
 
     def is_(self, value: object) -> object:
         return ("is", value)
@@ -273,10 +277,39 @@ class NativeRecorder:
     def between(self, left: object, right: object) -> object:
         return ("between", left, right)
 
-    def contains(self, value: object) -> object:
+    def contains(
+        self,
+        value: object,
+        escape: str | None = None,
+        autoescape: bool = False,
+    ) -> NativeRecorder:
+        if escape is not None or autoescape:
+            return NativeRecorder(("contains", value, escape, autoescape))
         return NativeRecorder()
 
-    def startswith(self, value: object) -> object:
+    def icontains(
+        self,
+        value: object,
+        escape: str | None = None,
+        autoescape: bool = False,
+    ) -> object:
+        if escape is not None or autoescape:
+            return ("icontains", value, escape, autoescape)
+        return ("icontains", value)
+
+    def like(self, value: object, escape: str | None = None) -> object:
+        if escape is not None:
+            return ("like", value, escape)
+        return ("like", value)
+
+    def startswith(
+        self,
+        value: object,
+        escape: str | None = None,
+        autoescape: bool = False,
+    ) -> object:
+        if escape is not None or autoescape:
+            return ("startswith", value, escape, autoescape)
         return ("startswith", value)
 
     def asc(self) -> object:
@@ -402,3 +435,147 @@ def test_expression_rejects_unknown_kind():
         expression()
     with pytest.raises(ValueError, match="Unsupported expression kind"):
         expression.dump()
+
+
+def test_pattern_expression_dump_and_json_compiler_preserve_escape_and_autoescape():
+    expressions = [
+        Author["name"].like("100/%", escape="/"),
+        Author["name"].ilike("100/_", escape="/"),
+        Author["name"].not_like("100/%", escape="/"),
+        Author["name"].not_ilike("100/_", escape="/"),
+        Author["name"].contains("50%_off", autoescape=True),
+        Author["name"].icontains("50%_off", autoescape=True),
+        Author["name"].not_contains("50%_off", autoescape=True),
+        Author["name"].starts_with("a_b%", autoescape=True),
+        Author["name"].startswith("a_b%", escape="^", autoescape=True),
+        Author["name"].istartswith("a_b%", escape="/"),
+        Author["name"].ends_with("100%", autoescape=True),
+        Author["name"].endswith("100%", escape="^", autoescape=True),
+        Author["name"].iendswith("100%", escape="/", autoescape=False),
+    ]
+
+    expected = [
+        {"name": {"like": {"value": "100/%", "escape": "/"}}},
+        {"name": {"ilike": {"value": "100/_", "escape": "/"}}},
+        {"name": {"not_like": {"value": "100/%", "escape": "/"}}},
+        {"name": {"not_ilike": {"value": "100/_", "escape": "/"}}},
+        {"name": {"contains": {"value": "50%_off", "autoescape": True}}},
+        {"name": {"icontains": {"value": "50%_off", "autoescape": True}}},
+        {"name": {"not_contains": {"value": "50%_off", "autoescape": True}}},
+        {"name": {"starts_with": {"value": "a_b%", "autoescape": True}}},
+        {
+            "name": {
+                "starts_with": {
+                    "value": "a_b%",
+                    "escape": "^",
+                    "autoescape": True,
+                }
+            }
+        },
+        {"name": {"istartswith": {"value": "a_b%", "escape": "/"}}},
+        {"name": {"ends_with": {"value": "100%", "autoescape": True}}},
+        {
+            "name": {
+                "ends_with": {
+                    "value": "100%",
+                    "escape": "^",
+                    "autoescape": True,
+                }
+            }
+        },
+        {"name": {"iendswith": {"value": "100%", "escape": "/"}}},
+    ]
+
+    assert [expression.dump() for expression in expressions] == expected
+    assert [expression() for expression in expressions] == expected
+
+
+def test_pattern_expression_default_options_keep_plain_dump_shape():
+    expressions = [
+        Author["name"].like("A%", escape=None),
+        Author["name"].icontains("ada", escape=None, autoescape=False),
+        Author["name"].starts_with("A", escape=None, autoescape=False),
+    ]
+
+    assert [expression.dump() for expression in expressions] == [
+        {"name": {"like": "A%"}},
+        {"name": {"icontains": "ada"}},
+        {"name": {"starts_with": "A"}},
+    ]
+    assert [expression() for expression in expressions] == [
+        expression.dump() for expression in expressions
+    ]
+
+
+def test_native_expression_compiler_forwards_pattern_options():
+    compiler = NativeExpressionCompiler()
+    column = native_column()
+
+    assert column.like("a/%", escape="/")(compiler) == ("like", "a/%", "/")
+    contains_result = column.contains("a%b", autoescape=True)(compiler)
+    assert isinstance(contains_result, NativeRecorder)
+    assert contains_result.recorded == ("contains", "a%b", None, True)
+    assert column.not_contains("a%b", autoescape=True)(compiler) == (
+        "not",
+        ("contains", "a%b", None, True),
+    )
+    assert column.icontains("a%b", escape="^", autoescape=True)(compiler) == (
+        "icontains",
+        "a%b",
+        "^",
+        True,
+    )
+    assert column.starts_with("a_", autoescape=True)(compiler) == (
+        "startswith",
+        "a_",
+        None,
+        True,
+    )
+
+
+def test_pattern_options_reject_unsupported_operators_and_kinds():
+    column = native_column()
+
+    with pytest.raises(ValueError, match="does not support 'escape'"):
+        column.operate("eq", "Ada", escape="/")
+    with pytest.raises(ValueError, match="does not support 'autoescape'"):
+        column.operate("like", "Ada%", autoescape=True)
+    with pytest.raises(ValueError, match="does not support 'autoescape'"):
+        column.operate("ilike", "Ada%", autoescape=True)
+    with pytest.raises(ValueError, match="does not support 'autoescape'"):
+        column.operate("not_like", "Ada%", autoescape=True)
+    with pytest.raises(ValueError, match="does not support 'autoescape'"):
+        column.operate("not_ilike", "Ada%", autoescape=True)
+    with pytest.raises(ValueError, match="does not support 'autoescape'"):
+        column.operate("eq", "Ada", autoescape=True)
+    with pytest.raises(ValueError, match="comparison expression"):
+        Expression(kind="and", autoescape=True)
+    with pytest.raises(ValueError, match="comparison expression"):
+        Expression(kind="comparison", escape="/")
+
+
+def test_sqlalchemy_expression_compiler_compiles_escape_and_autoescape_clauses():
+    with sqlalchemy_materia:
+        icontains_clause = Author["name"].icontains("50%_off", autoescape=True)()
+        custom_escape_clause = Author["name"].contains(
+            "a%b^c", escape="^", autoescape=True
+        )()
+        like_clause = Author["name"].like("100/%", escape="/")()
+        not_contains_clause = Author["name"].not_contains("a_b", autoescape=True)()
+
+    compiled_icontains = icontains_clause.compile()
+    assert "ESCAPE '/'" in str(compiled_icontains)
+    assert list(compiled_icontains.params.values()) == ["50/%/_off"]
+
+    compiled_custom = custom_escape_clause.compile()
+    assert "ESCAPE '^'" in str(compiled_custom)
+    assert list(compiled_custom.params.values()) == ["a^%b^^c"]
+
+    compiled_like = like_clause.compile()
+    assert "ESCAPE '/'" in str(compiled_like)
+    assert list(compiled_like.params.values()) == ["100/%"]
+
+    compiled_not_contains = not_contains_clause.compile()
+    assert "NOT LIKE" in str(compiled_not_contains)
+    assert "ESCAPE '/'" in str(compiled_not_contains)
+    assert list(compiled_not_contains.params.values()) == ["a/_b"]

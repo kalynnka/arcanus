@@ -23,6 +23,7 @@ from arcanus.expression import (
     Expression,
     ExpressionCompiler,
     Order,
+    pattern_options,
     unwrap,
 )
 from arcanus.materia.base import BaseMateria, T
@@ -64,8 +65,15 @@ class SqlalchemyExpressionCompiler(
     ExpressionCompiler[SQLCoreOperations[bool], SQLCoreOperations[CriteriaValue]]
 ):
     def apply(
-        self, column: Column[Any], operator: str, value: object
+        self,
+        column: Column[Any],
+        operator: str,
+        value: object,
+        *,
+        escape: str | None = None,
+        autoescape: bool = False,
     ) -> SQLCoreOperations[bool]:
+        options = pattern_options(operator, escape=escape, autoescape=autoescape)
         native = cast(SQLCoreOperations[CriteriaValue], column.native)
         if operator == "is_":
             return cast(SQLCoreOperations[bool], native.is_(unwrap(value)))
@@ -92,13 +100,13 @@ class SqlalchemyExpressionCompiler(
             return cast(SQLCoreOperations[bool], operation(native, operand))
 
         if operator == "not_contains":
-            return operators.invert(native.contains(unwrap(value)))
+            return operators.invert(native.contains(unwrap(value), **options))
 
         method_name = operator.replace("_with", "with")
         native_method = getattr(native, method_name, None)
         if native_method is None:
             raise ValueError(f"Unsupported expression operator: {operator}")
-        return cast(SQLCoreOperations[bool], native_method(unwrap(value)))
+        return cast(SQLCoreOperations[bool], native_method(unwrap(value), **options))
 
     def and_(
         self, expressions: tuple[SQLCoreOperations[bool], ...]
