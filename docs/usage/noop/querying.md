@@ -286,9 +286,14 @@ one field (e.g. `{"name": {"gt": "Ada", "lt": "Grace"}}`) are `AND`ed too. Reach
 `and` / `or` / `not` keys — which nest recursively — when you need anything other than that default
 conjunction. Each scalar field accepts only the operators valid for its type, and `Literal` fields
 are restricted to their allowed values. For text fields, `contains`, `not_contains`, `starts_with`,
-and `ends_with` compile with `autoescape=True` so client input matches literal `%` and `_`
-characters, while `like`, `ilike`, and `not_like` keep wildcard semantics. To filter one layer into
-a relationship, use `NestedCriteria`, which maps relationship keys to `.any()` / `.has()`.
+and `ends_with` accept plain strings with `autoescape=True` so client input matches literal `%`
+and `_` characters, while `like`, `ilike`, and `not_like` keep wildcard semantics. Pattern operators
+also accept an object such as `{"value": "100/%", "escape": "/"}` or
+`{"value": "100%", "autoescape": false}`. These objects default to `autoescape=False`;
+the `like` family only supports `escape`. `Cursor.from_expressions()` preserves these options,
+including the wildcard behavior of expressions that use the default `autoescape=False`.
+To filter one layer into a relationship, use `NestedCriteria`, which maps relationship keys to
+`.any()` / `.has()`.
 
 ### Validation is just Pydantic
 

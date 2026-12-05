@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import Engine
 
 from arcanus import Criteria, Cursor, Page
@@ -8,6 +9,69 @@ from tests.transmuters import Author
 
 
 class TestCursorPagination:
+    @pytest.mark.parametrize(
+        "operator", ("contains", "not_contains", "starts_with", "ends_with")
+    )
+    @pytest.mark.parametrize(
+        ("pattern", "escape", "autoescape"),
+        (
+            ("100%_", None, False),
+            ("100/%/_", "/", False),
+            ("100%_", None, True),
+            ("100%_", "^", True),
+        ),
+    )
+    def test_substring_cursor_preserves_matches(
+        self,
+        engine: Engine,
+        operator: str,
+        pattern: str,
+        escape: str | None,
+        autoescape: bool,
+    ):
+        with Session(engine) as session:
+            session.add_all(
+                Author(name=name, field="Physics")
+                for name in ("100%_", "100XY", "other")
+            )
+            session.flush()
+            expression = Author["name"].operate(
+                operator, pattern, escape=escape, autoescape=autoescape
+            )
+            expected = session.list(Author, expressions=(expression,))
+            cursor = Cursor[Author].from_expressions(
+                expressions=(expression,), order_bys=(Author["id"].asc(),)
+            )
+            decoded = Cursor[Author](str(cursor))
+            assert decoded.criteria is not None
+            actual = session.list(Author, expressions=decoded.criteria.expressions)
+            assert [author.name for author in actual] == [
+                author.name for author in expected
+            ]
+            restored = decoded.criteria.expressions[0]
+            assert restored.escape == escape
+            assert restored.autoescape == autoescape
+
+    @pytest.mark.parametrize("operator", ("like", "ilike", "not_like"))
+    def test_escaped_like_cursor_preserves_matches(self, engine: Engine, operator: str):
+        with Session(engine) as session:
+            session.add_all(
+                Author(name=name, field="Physics")
+                for name in ("100%_", "100XY", "other")
+            )
+            session.flush()
+            expression = Author["name"].operate(operator, "100/%/_", escape="/")
+            expected = session.list(Author, expressions=(expression,))
+            cursor = Cursor[Author].from_expressions(
+                expressions=(expression,), order_bys=(Author["id"].asc(),)
+            )
+            decoded = Cursor[Author](str(cursor))
+            assert decoded.criteria is not None
+            actual = session.list(Author, expressions=decoded.criteria.expressions)
+            assert [author.name for author in actual] == [
+                author.name for author in expected
+            ]
+
     def test_cursor_pagination_with_expressions_orders_and_count(self, engine: Engine):
         criteria = Criteria[Author].model_validate(
             {

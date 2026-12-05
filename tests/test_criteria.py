@@ -458,7 +458,7 @@ def test_cursor_from_expression_round_trips_payload_and_token():
     assert decoded.criteria.model_dump(
         mode="json", by_alias=True, exclude_none=True
     ) == {
-        "name": {"starts_with": "Ada"},
+        "name": {"starts_with": {"value": "Ada", "autoescape": True}},
     }
     assert decoded.payload.limit == 20
     assert decoded.payload.order_by == ("+name", "-id")
@@ -486,7 +486,7 @@ def test_cursor_from_expression_builds_criteria_from_expression_dump():
         mode="json", by_alias=True, exclude_none=True
     ) == {
         "and": [
-            {"name": {"starts_with": "Ada"}},
+            {"name": {"starts_with": {"value": "Ada", "autoescape": False}}},
             {"field": {"eq": "Physics"}},
         ],
     }
@@ -827,39 +827,101 @@ def test_text_criteria_round_trips_autoescape_expressions_through_cursor():
         mode="json", by_alias=True, exclude_none=True
     ) == {
         "and": [
-            {"name": {"contains": "50%_"}},
-            {"name": {"starts_with": "a_b%"}},
+            {"name": {"contains": {"value": "50%_", "autoescape": True}}},
+            {
+                "name": {
+                    "starts_with": {"value": "a_b%", "escape": "^", "autoescape": True}
+                }
+            },
         ]
     }
     assert tuple(expression.dump() for expression in decoded.criteria.expressions) == (
         {"name": {"contains": {"value": "50%_", "autoescape": True}}},
-        {"name": {"starts_with": {"value": "a_b%", "autoescape": True}}},
+        {"name": {"starts_with": {"value": "a_b%", "escape": "^", "autoescape": True}}},
     )
 
 
-def test_text_criteria_rejects_non_autoescape_or_malformed_pattern_payloads():
+def test_nested_cursor_preserves_pattern_options_across_pages():
+    expressions = (
+        Author["name"].contains("100%_") | ~Author["name"].like("100/%/_", escape="/"),
+        Author["books"].any(
+            Book["title"].starts_with("a_b%", escape="^", autoescape=True)
+        ),
+    )
+    cursor = NestedCursor[Author].from_expressions(
+        expressions=expressions, order_bys=(Author["id"].asc(),)
+    )
+    expected = tuple(expression.dump() for expression in expressions)
+    for _ in range(2):
+        decoded = NestedCursor[Author](str(cursor))
+        assert decoded.criteria is not None
+        assert (
+            tuple(expression.dump() for expression in decoded.criteria.expressions)
+            == expected
+        )
+        cursor = NestedCursor[Author].from_expressions(
+            expressions=decoded.criteria.expressions,
+            order_bys=decoded.order_by.orders,
+        )
+
+
+def test_text_criteria_accepts_explicit_pattern_options():
+    criteria = Criteria[Author].model_validate(
+        {
+            "name": {
+                "contains": {"value": "50%", "autoescape": False},
+                "starts_with": {"value": "a_b"},
+                "like": {"value": "50/%", "escape": "/"},
+            }
+        }
+    )
+
+    assert tuple(expression.dump() for expression in criteria.expressions) == (
+        {"name": {"contains": "50%"}},
+        {"name": {"starts_with": "a_b"}},
+        {"name": {"like": {"value": "50/%", "escape": "/"}}},
+    )
+
+
+def test_text_criteria_rejects_malformed_pattern_payloads():
     criteria_model = Criteria[Author]
 
     invalid_payloads: tuple[dict[str, object], ...] = (
-        {"name": {"contains": {"value": "50/%", "escape": "/"}}},
-        {"name": {"contains": {"value": "50%", "autoescape": False}}},
-        {"name": {"contains": {"value": "50%"}}},
+        {"name": {"contains": {"autoescape": True}}},
         {"name": {"contains": {"value": 123, "autoescape": True}}},
         {"name": {"contains": {"value": "50%", "autoescape": True, "extra": 1}}},
         {"name": {"contains": {"value": "50%", "escape": True, "autoescape": True}}},
-        {"name": {"like": {"value": "50/%", "escape": "/"}}},
+        {"name": {"contains": {"value": "50%", "autoescape": "true"}}},
+        {"name": {"like": {"value": "50%", "autoescape": True}}},
+        {"name": {"ilike": {"value": "50%", "autoescape": True}}},
+        {"name": {"not_like": {"value": "50%", "autoescape": True}}},
     )
     for payload in invalid_payloads:
         with pytest.raises(ValidationError):
             criteria_model.model_validate(payload)
 
 
-def test_text_criteria_json_schema_keeps_plain_string_fields():
+def test_text_criteria_json_schema_describes_strings_and_pattern_options():
     schema = Criteria[Author].model_json_schema(by_alias=True)
     text_def = schema["$defs"]["TextCriteria_str_"]
 
-    for field_name in ("contains", "not_contains", "starts_with", "ends_with"):
+    for field_name in (
+        "contains",
+        "not_contains",
+        "starts_with",
+        "ends_with",
+        "like",
+        "ilike",
+        "not_like",
+    ):
         assert text_def["properties"][field_name]["anyOf"] == [
             {"type": "string"},
+            {"$ref": "#/$defs/TextPattern_str_"},
             {"type": "null"},
         ]
+    pattern_def = schema["$defs"]["TextPattern_str_"]
+    assert pattern_def["required"] == ["value"]
+    assert pattern_def["additionalProperties"] is False
+    assert pattern_def["properties"]["value"]["type"] == "string"
+    assert pattern_def["properties"]["escape"]["type"] == "string"
+    assert pattern_def["properties"]["autoescape"]["type"] == "boolean"

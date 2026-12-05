@@ -10,13 +10,13 @@ from typing import (
     Literal,
     Protocol,
     Self,
-    TypedDict,
     TypeVar,
     cast,
     overload,
 )
 
 from pydantic.fields import FieldInfo
+from typing_extensions import TypedDict
 
 T = TypeVar("T")
 NativeExpressionT = TypeVar("NativeExpressionT")
