@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.7](https://github.com/kalynnka/arcanus/compare/v0.1.6...v0.1.7) (2026-12-05)
+
+
+### Features
+
+* support escape and autoescape in pattern expressions ([#79](https://github.com/kalynnka/arcanus/issues/79)) ([6acdf14](https://github.com/kalynnka/arcanus/commit/6acdf149685da2967f544de0ab68896acea76701))
+
+
+### Bug Fixes
+
+* adopt ty and resolve typing diagnostics ([#78](https://github.com/kalynnka/arcanus/issues/78)) ([ca7ab24](https://github.com/kalynnka/arcanus/commit/ca7ab240a93aa6585a51c30d7f4e81001ce84a77))
+* preserve partial-update semantics in absorb for parent update models ([#76](https://github.com/kalynnka/arcanus/issues/76)) ([8c42758](https://github.com/kalynnka/arcanus/commit/8c4275819f9942b5a292418c90024bcbf33578cf))
+
 ## [0.1.6](https://github.com/kalynnka/arcanus/compare/v0.1.5...v0.1.6) (2026-12-03)
 
 
