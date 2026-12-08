@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.8](https://github.com/kalynnka/arcanus/compare/v0.1.7...v0.1.8) (2026-12-08)
+
+
+### Bug Fixes
+
+* preserve generic result types when awaiting relations ([#80](https://github.com/kalynnka/arcanus/issues/80)) ([39b0bf6](https://github.com/kalynnka/arcanus/commit/39b0bf6270148fde56962d7005bfe8cd2f325a2b))
+
 ## [0.1.7](https://github.com/kalynnka/arcanus/compare/v0.1.6...v0.1.7) (2026-12-05)
 
 
