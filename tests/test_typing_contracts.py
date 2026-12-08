@@ -23,6 +23,7 @@ from arcanus.association import (
     RelationMap,
     RelationSet,
     Relationships,
+    TypedRelationMap,
 )
 from arcanus.base import (
     BaseTransmuter,
@@ -147,6 +148,65 @@ def test_association_peek_preserves_loaded_type() -> None:
     assert (
         assert_type(collections.groups.peek(), RelationGroupMap[str, Item] | None)
         is collections.groups
+    )
+
+
+async def test_relation_await_preserves_result_type() -> None:
+    item = Item(name="item")
+    relation = TypeAdapter(Relation[Item]).validate_python(item)
+    assert assert_type(await relation, Item) is item
+
+
+@pytest.mark.parametrize("item", [Item(name="item"), None])
+async def test_nullable_relation_await_preserves_result_type(item: Item | None) -> None:
+    relation = TypeAdapter(Relation[Item | None]).validate_python(item)
+    assert assert_type(await relation, Item | None) is item
+
+
+@pytest.mark.parametrize(
+    "media",
+    [transmuters.ImageMedia(name="image"), transmuters.VideoMedia(name="video")],
+)
+async def test_polymorphic_relation_await_preserves_result_type(
+    media: transmuters.ImageMedia | transmuters.VideoMedia,
+) -> None:
+    relation = TypeAdapter(
+        Relation[transmuters.ImageMedia | transmuters.VideoMedia]
+    ).validate_python(media)
+    assert (
+        assert_type(await relation, transmuters.ImageMedia | transmuters.VideoMedia)
+        is media
+    )
+    optional = TypeAdapter(
+        Relation[transmuters.ImageMedia | transmuters.VideoMedia | None]
+    ).validate_python(None)
+    assert (
+        assert_type(
+            await optional, transmuters.ImageMedia | transmuters.VideoMedia | None
+        )
+        is None
+    )
+
+
+async def test_collection_await_preserves_result_types() -> None:
+    collections = Collections()
+    assert (
+        assert_type(await collections.sequence, RelationCollection[Item])
+        is collections.sequence
+    )
+    assert assert_type(await collections.items, RelationSet[Item]) is collections.items
+    assert (
+        assert_type(await collections.mapping, RelationMap[str, Item])
+        is collections.mapping
+    )
+    assert (
+        assert_type(await collections.groups, RelationGroupMap[str, Item])
+        is collections.groups
+    )
+    gallery = transmuters.Gallery(name="gallery")
+    assert (
+        assert_type(await gallery.media, TypedRelationMap[transmuters.DocumentMedia])
+        is gallery.media
     )
 
 
