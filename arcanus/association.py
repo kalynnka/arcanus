@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from collections.abc import Set as AbstractSet
 from contextvars import ContextVar, Token
 from functools import cached_property, partial, wraps
@@ -243,7 +243,7 @@ class Association(Generic[A]):
         self.__loaded__ = False
         self.__payloads__ = payloads
 
-    def __await__(self):
+    def __await__(self) -> Generator[Any, None, A | Self]:
         raise NotImplementedError("This association is not awaitable.")
 
     def _load(self) -> A | Self:
@@ -439,7 +439,7 @@ class Relation(Association[Optional_T]):
 
         return self.__payloads__
 
-    def __await__(self):
+    def __await__(self) -> Generator[Any, None, Optional_T]:
         return self._aload().__await__()
 
     @property
@@ -644,7 +644,7 @@ class RelationCollection(list[T], Association[T]):
 
         return self
 
-    def __await__(self):
+    def __await__(self) -> Generator[Any, None, Self]:
         return self._aload().__await__()
 
     @overload
@@ -1033,7 +1033,7 @@ class RelationSet(set[T], Association[T]):
 
         return self
 
-    def __await__(self):
+    def __await__(self) -> Generator[Any, None, Self]:
         return self._aload().__await__()
 
     @ensure_loaded
@@ -1522,7 +1522,7 @@ class RelationMap(dict[K, T], Association[T]):
 
         return self
 
-    def __await__(self):
+    def __await__(self) -> Generator[Any, None, Self]:
         return self._aload().__await__()
 
     @ensure_loaded
@@ -2020,7 +2020,7 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
 
         return self
 
-    def __await__(self):
+    def __await__(self) -> Generator[Any, None, Self]:
         return self._aload().__await__()
 
     @ensure_loaded
@@ -2554,7 +2554,7 @@ class TypedRelationMap(dict[str, "Transmuter"], Association[TD]):
 
         return self
 
-    def __await__(self):
+    def __await__(self) -> Generator[Any, None, Self]:
         return self._aload().__await__()
 
     @ensure_loaded
