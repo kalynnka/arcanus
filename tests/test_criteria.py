@@ -277,6 +277,15 @@ def test_literal_fields_use_exact_value_criteria():
         criteria_model.model_validate({"field": {"eq": "Painting"}})
 
 
+@pytest.mark.parametrize("operator", ("lt", "gt"))
+def test_literal_range_operators_are_restricted_to_bookmarks(operator: str):
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        Criteria[Author].model_validate({"field": {operator: "Physics"}})
+
+    with pytest.raises(ValidationError, match="literal_error"):
+        BookmarkCriteria[Author].model_validate({"field": {operator: "Painting"}})
+
+
 def test_text_criteria_accepts_range_operators():
     criteria_model = Criteria[Author]
 
