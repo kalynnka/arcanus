@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.9](https://github.com/kalynnka/arcanus/compare/v0.1.8...v0.1.9) (2026-12-15)
+
+
+### Bug Fixes
+
+* support cursor pagination on Literal fields ([#82](https://github.com/kalynnka/arcanus/issues/82)) ([4be7b54](https://github.com/kalynnka/arcanus/commit/4be7b5484e718118966d8102f8f4b45d05c4389d))
+
 ## [0.1.8](https://github.com/kalynnka/arcanus/compare/v0.1.7...v0.1.8) (2026-12-08)
 
 
