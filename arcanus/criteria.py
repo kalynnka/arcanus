@@ -363,6 +363,7 @@ class ScalarCriteria(ModelGeneric[P]):
         extra="forbid",
     )
 
+    literal_criteria_type: ClassVar[type[BaseCriteria[Any]]] = ExactCriteria
     criteria_type_mapping: ClassVar[
         dict[CriteriaValueType, type[BaseCriteria[Any]]]
     ] = {
@@ -424,7 +425,8 @@ class ScalarCriteria(ModelGeneric[P]):
                 if not literal_values:
                     continue
                 criteria_type = cast(
-                    type[BaseCriteria[Any]], cast(Any, ExactCriteria)[annotation]
+                    type[BaseCriteria[Any]],
+                    cls.literal_criteria_type.__class_getitem__(annotation),
                 )
                 scalar_fields[name] = (
                     criteria_type | None,
@@ -499,12 +501,9 @@ class ScalarCriteria(ModelGeneric[P]):
                 literal_values = get_args(annotation)
                 if not literal_values:
                     continue
-                criteria_type = cast(
-                    type[BaseCriteria[Any]], cast(Any, ExactCriteria)[annotation]
-                )
                 example = literal_values[0]
                 scalar_examples[name] = criteria_example(
-                    criteria_type,
+                    cls.literal_criteria_type,
                     example
                     if isinstance(example, (str, int, float, bool))
                     else "string",
@@ -829,6 +828,7 @@ class Ordering(RootModel[tuple[str, ...]], Generic[P]):
 
 
 class BookmarkCriteria(ScalarCriteria[P]):
+    literal_criteria_type: ClassVar[type[BaseCriteria[Any]]] = BookmarkValueCriteria
     criteria_type_mapping: ClassVar[
         dict[CriteriaValueType, type[BaseCriteria[Any]]]
     ] = {

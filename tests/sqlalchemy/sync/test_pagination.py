@@ -4,11 +4,58 @@ import pytest
 from sqlalchemy import Engine
 
 from arcanus import Criteria, Cursor, Page
+from arcanus.criteria import Ordering
 from arcanus.materia.sqlalchemy import Session
 from tests.transmuters import Author
 
 
 class TestCursorPagination:
+    @pytest.mark.parametrize(
+        "key", ("-field", "+field", "-id", "+id", "-name", "+name")
+    )
+    def test_cursor_round_trip_by_literal_and_scalar_fields(
+        self, engine: Engine, key: str
+    ):
+        with Session(engine) as session:
+            session.add_all(
+                [
+                    Author(name="Literal Cursor A", field="Physics"),
+                    Author(name="Literal Cursor B", field="History"),
+                    Author(name="Literal Cursor C", field="Physics"),
+                ]
+            )
+            session.flush()
+            filters = (Author["name"].starts_with("Literal Cursor "),)
+            orders = Ordering[Author].model_validate([key]).orders
+            expected = session.list(Author, expressions=filters, order_bys=orders)
+            page = session.list(Author, expressions=filters, order_bys=orders, limit=1)
+            ids = []
+            for _ in range(3):
+                (item,) = page
+                ids.append(item.id)
+                cursor = Cursor[Author].from_expressions(
+                    order_bys=orders,
+                    bookmark=Cursor[Author].bookmark_from_item(item, orders),
+                    limit=1,
+                )
+                decoded = Cursor[Author](str(cursor))
+                assert tuple(decoded.order_by) == (
+                    (key,) if key[1:] == "id" else (key, "-id")
+                )
+                orders = decoded.order_by.orders
+                bookmark = decoded.bookmark.expression
+                assert bookmark is not None
+                page = session.list(
+                    Author,
+                    expressions=(*filters, bookmark),
+                    order_bys=orders,
+                    limit=decoded.limit,
+                )
+
+            assert not page
+            assert ids == [author.id for author in expected]
+            assert len(set(ids)) == 3
+
     @pytest.mark.parametrize(
         "operator", ("contains", "not_contains", "starts_with", "ends_with")
     )
