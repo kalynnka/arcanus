@@ -3,9 +3,10 @@ from __future__ import annotations
 import base64
 import json
 from typing import Annotated
+from uuid import UUID, uuid4
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import UUID7, BaseModel, ConfigDict, Field, ValidationError
 from pydantic_core import PydanticCustomError
 
 from arcanus import (
@@ -54,6 +55,29 @@ def test_criteria_validation_rejects_unknown_or_association_fields():
 
     with pytest.raises(ValidationError):
         criteria_model.model_validate({"books": {"eq": 1}})
+
+
+def test_criteria_unwraps_nested_optional_annotations():
+    class Thread(BaseTransmuter):
+        project_id: UUID7 | None = None
+        priority: Annotated[int | None, "priority"] | None = None
+
+    project_id = UUID("019a78e8-8b7e-7000-8000-000000000001")
+    criteria = Criteria[Thread].model_validate(
+        {"project_id": {"eq": str(project_id)}, "priority": {"gt": 1}}
+    )
+    assert criteria.model_dump(exclude_none=True) == {
+        "project_id": {"eq": project_id},
+        "priority": {"gt": 1},
+    }
+    schema = Criteria[Thread].model_json_schema()
+    properties = schema["$defs"]["Criteria_Thread_"]["properties"]
+    assert "project_id" in properties["not"]["examples"][0]
+    assert "project_id" in BookmarkCriteria[Thread].model_fields
+    Ordering[Thread].model_validate(["+project_id"])
+
+    with pytest.raises(ValidationError, match="UUID version 7 expected"):
+        Thread.model_validate({"project_id": uuid4()})
 
 
 def test_criteria_hides_excluded_fields_from_all_surfaces():
