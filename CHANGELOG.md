@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.10](https://github.com/kalynnka/arcanus/compare/v0.1.9...v0.1.10) (2026-12-17)
+
+
+### Bug Fixes
+
+* generate criteria for optional Annotated fields ([#84](https://github.com/kalynnka/arcanus/issues/84)) ([c1dcca7](https://github.com/kalynnka/arcanus/commit/c1dcca77bf414b470014ab967487e582ce7c6eb3))
+
 ## [0.1.9](https://github.com/kalynnka/arcanus/compare/v0.1.8...v0.1.9) (2026-12-15)
 
 
