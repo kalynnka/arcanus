@@ -8,12 +8,14 @@ from functools import cached_property
 from types import UnionType, prepare_class
 from typing import (
     TYPE_CHECKING,
+    Annotated,
     Any,
     ClassVar,
     Generic,
     Literal,
     Self,
     TypeVar,
+    Union,
     cast,
     get_args,
     get_origin,
@@ -401,6 +403,14 @@ class ScalarCriteria(ModelGeneric[P]):
         }
         for name, computed in provided_computed_fields(generic_model).items():
             annotations.setdefault(name, computed.return_type)
+        for name, annotation in annotations.items():
+            while (origin := get_origin(annotation)) in (Annotated, Union, UnionType):
+                args = get_args(annotation)
+                if origin is Annotated:
+                    annotation = args[0]
+                else:
+                    annotation = next(arg for arg in args if arg is not type(None))
+            annotations[name] = annotation
         return annotations
 
     @classmethod
@@ -412,15 +422,7 @@ class ScalarCriteria(ModelGeneric[P]):
         for name, annotation in cls.__get_generic_model_value_annotations__(
             generic_model
         ).items():
-            # Normalize scalar field annotations before mapping them to criteria types.
-            origin = get_origin(annotation)
-            if origin is UnionType or str(origin) == "typing.Union":
-                annotation = next(
-                    (arg for arg in get_args(annotation) if arg is not type(None)),
-                    object,
-                )
-                origin = get_origin(annotation)
-            if origin is Literal:
+            if get_origin(annotation) is Literal:
                 literal_values = get_args(annotation)
                 if not literal_values:
                     continue
@@ -490,14 +492,7 @@ class ScalarCriteria(ModelGeneric[P]):
         for name, annotation in cls.__get_generic_model_value_annotations__(
             generic_model
         ).items():
-            origin = get_origin(annotation)
-            if origin is UnionType or str(origin) == "typing.Union":
-                annotation = next(
-                    (arg for arg in get_args(annotation) if arg is not type(None)),
-                    object,
-                )
-                origin = get_origin(annotation)
-            if origin is Literal:
+            if get_origin(annotation) is Literal:
                 literal_values = get_args(annotation)
                 if not literal_values:
                     continue
