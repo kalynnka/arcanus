@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import json
+import re
+import zlib
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -241,6 +243,7 @@ def test_nested_cursor_round_trips_scalar_and_relationship_criteria():
         )
         restored = NestedCursor[Author](str(cursor))
 
+    assert str(cursor).startswith("z1.")
     assert restored.criteria is not None
     assert restored.criteria.model_dump(
         mode="json", by_alias=True, exclude_none=True
@@ -462,6 +465,74 @@ def test_upper_criteria_handles_scalar_field_expression_translation():
         assert expressions[0].dump() == {
             "name": {"contains": {"value": "Ada", "autoescape": True}}
         }
+
+
+def test_cursor_compresses_repeated_filters_and_reads_legacy_tokens():
+    with sqlalchemy_materia:
+        cursor = Cursor[Author].from_expressions(
+            expressions=(
+                Author["name"].contains("octo"),
+                Author["name"].contains("100%_"),
+            ),
+            bookmark=Author["id"] < 42,
+            order_bys=(Author["id"].desc(),),
+            limit=25,
+        )
+    data = cursor.payload.model_dump_json(by_alias=True, exclude_none=True).encode()
+    legacy = base64.urlsafe_b64encode(data).decode().rstrip("=")
+    assert re.fullmatch(r"z1\.[A-Za-z0-9_-]+", str(cursor))
+    assert len(str(cursor)) < len(legacy)
+    assert Cursor[Author](str(cursor)).payload == cursor.payload
+    assert Cursor[Author](legacy).payload == cursor.payload
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_cursor_requires_urlsafe_base64(compressed: bool):
+    data = (
+        b'{"version":1,"entity":"Author","criteria":{"name":{"eq":"~~~???"}},'
+        b'"order_by":["-id"],"bookmark":{}}'
+    )
+    prefix = "z1." if compressed else ""
+    if compressed:
+        data = zlib.compress(data, level=0)
+    token = prefix + base64.urlsafe_b64encode(data).decode().rstrip("=")
+    assert "-" in token and "_" in token
+    assert Cursor[Author](token).entity == "Author"
+    for invalid in (token.replace("-", "+"), token.replace("_", "/")):
+        with pytest.raises(ValidationError, match="Invalid cursor token"):
+            Cursor[Author](invalid)
+
+
+def test_cursor_keeps_small_tokens_uncompressed():
+    with sqlalchemy_materia:
+        cursor = Cursor[Author].from_expressions(order_bys=(Author["id"].desc(),))
+    data = cursor.payload.model_dump_json(by_alias=True, exclude_none=True).encode()
+    assert str(cursor) == base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def test_cursor_keeps_oversized_payloads_readable_without_compression():
+    with sqlalchemy_materia:
+        cursor = Cursor[Author].from_expressions(
+            expressions=(Author["name"] == "a" * (64 * 1024),),
+            order_bys=(Author["id"].desc(),),
+            limit=25,
+        )
+    assert not str(cursor).startswith("z1.")
+    assert Cursor[Author](str(cursor)).payload == cursor.payload
+
+
+def test_cursor_rejects_invalid_compressed_streams():
+    data = b'{"version":1,"entity":"Author","order_by":["-id"],"bookmark":{}}'
+    compressed = zlib.compress(data)
+    for stream in (
+        compressed[:-1],
+        compressed + b"trailing",
+        compressed + compressed,
+        zlib.compress(data.ljust(64 * 1024 + 1)),
+    ):
+        token = "z1." + base64.urlsafe_b64encode(stream).decode().rstrip("=")
+        with pytest.raises(ValidationError, match="Invalid cursor token"):
+            Cursor[Author](token)
 
 
 def test_cursor_from_expression_round_trips_payload_and_token():

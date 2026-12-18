@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import sys
+import zlib
 from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime
 from functools import cached_property
@@ -74,6 +75,8 @@ CriteriaExampleValue = str | int | float | bool
 CriteriaExample = dict[str, CriteriaExampleValue | list[CriteriaExampleValue]]
 
 CRITERIA_CURSOR_VERSION = 1
+CURSOR_ZLIB_PREFIX = "z1."
+MAX_INFLATED_CURSOR_BYTES = 64 * 1024
 
 
 class _ClassProperty(Generic[R]):
@@ -1024,8 +1027,20 @@ class Cursor(RootModel[str], Generic[P]):
         try:
             # Decode and validate user tokens before accepting the root string.
             token = str(self)
+            compressed = token.startswith(CURSOR_ZLIB_PREFIX)
+            if compressed:
+                token = token.removeprefix(CURSOR_ZLIB_PREFIX)
+            if "+" in token or "/" in token:
+                raise ValueError("Cursor must use URL-safe Base64")
             padded = token + "=" * (-len(token) % 4)
-            decoded = base64.urlsafe_b64decode(padded.encode()).decode()
+            decoded = base64.b64decode(padded, altchars=b"-_", validate=True)
+            if compressed:
+                stream = zlib.decompressobj()
+                decoded = stream.decompress(decoded, MAX_INFLATED_CURSOR_BYTES + 1)
+                if len(decoded) > MAX_INFLATED_CURSOR_BYTES:
+                    raise ValueError("Compressed cursor exceeds decompression limit")
+                if not stream.eof or stream.unused_data:
+                    raise ValueError("Invalid compressed cursor stream")
             payload = payload_model.model_validate_json(decoded)
         # Any decode/validation failure means the token is invalid.
         except Exception as error:  # noqa: BLE001
@@ -1101,8 +1116,13 @@ class Cursor(RootModel[str], Generic[P]):
             bookmark=bookmark_criteria,
         )
 
-        payload_json = payload.model_dump_json(by_alias=True, exclude_none=True)
-        token = base64.urlsafe_b64encode(payload_json.encode()).decode().rstrip("=")
+        data = payload.model_dump_json(by_alias=True, exclude_none=True).encode()
+        token = base64.urlsafe_b64encode(data).decode().rstrip("=")
+        if len(data) <= MAX_INFLATED_CURSOR_BYTES:
+            compressed = base64.urlsafe_b64encode(zlib.compress(data))
+            token = min(
+                token, CURSOR_ZLIB_PREFIX + compressed.decode().rstrip("="), key=len
+            )
         cursor = cls.model_construct(root=token)
         cursor._payload = payload
         return cursor
