@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.11](https://github.com/kalynnka/arcanus/compare/v0.1.10...v0.1.11) (2026-12-18)
+
+
+### Performance Improvements
+
+* compress pagination cursors when it shortens the token ([#86](https://github.com/kalynnka/arcanus/issues/86)) ([140410a](https://github.com/kalynnka/arcanus/commit/140410a7b6fc1a910d59c804d7b96c9d79770d2c))
+
 ## [0.1.10](https://github.com/kalynnka/arcanus/compare/v0.1.9...v0.1.10) (2026-12-17)
 
 
