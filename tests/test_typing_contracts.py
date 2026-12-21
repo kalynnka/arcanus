@@ -210,6 +210,28 @@ async def test_collection_await_preserves_result_types() -> None:
     )
 
 
+async def test_collection_iteration_preserves_item_and_key_types() -> None:
+    class Numbered(BaseTransmuter):
+        mapping: RelationMap[int, Item] = MappedRelationship()
+        groups: RelationGroupMap[int, Item] = GroupedRelationship()
+
+    item = Item(name="item")
+    collections = Collections()
+    collections.sequence.append(item)
+    collections.items.add(item)
+    numbered = Numbered()
+    numbered.mapping[1] = item
+    numbered.groups[2] = [item]
+    gallery = transmuters.Gallery(name="gallery")
+    gallery.media["image"] = transmuters.ImageMedia(name="image")
+
+    assert assert_type(next(iter(await collections.sequence)), Item) is item
+    assert assert_type(next(iter(await collections.items)), Item) is item
+    assert assert_type(next(iter(await numbered.mapping)), int) == 1
+    assert assert_type(next(iter(await numbered.groups)), int) == 2
+    assert assert_type(next(iter(await gallery.media)), str) == "image"
+
+
 def test_collection_bless_preserves_validated_iterables() -> None:
     collections = Collections()
     item = Item(name="existing")
