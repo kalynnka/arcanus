@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from collections.abc import Set as AbstractSet
 from contextvars import ContextVar, Token
 from functools import cached_property, partial, wraps
@@ -656,7 +656,7 @@ class RelationCollection(list[T], Association[T]):
         return super().__getitem__(index)
 
     @ensure_loaded
-    def __iter__(self):
+    def __iter__(self) -> Iterator[T]:
         return super().__iter__()
 
     @ensure_loaded
@@ -1037,7 +1037,7 @@ class RelationSet(set[T], Association[T]):
         return self._aload().__await__()
 
     @ensure_loaded
-    def __iter__(self):
+    def __iter__(self) -> Iterator[T]:
         return super().__iter__()
 
     @ensure_loaded
@@ -1531,7 +1531,7 @@ class RelationMap(dict[K, T], Association[T]):
         return super().__getitem__(key)
 
     @ensure_loaded
-    def __iter__(self):
+    def __iter__(self) -> Iterator[K]:
         return super().__iter__()
 
     @ensure_loaded
@@ -2029,7 +2029,7 @@ class RelationGroupMap(dict[K, list[T]], Association[T]):
         return super().__getitem__(key)
 
     @ensure_loaded
-    def __iter__(self):
+    def __iter__(self) -> Iterator[K]:
         return super().__iter__()
 
     @ensure_loaded
@@ -2562,7 +2562,7 @@ class TypedRelationMap(dict[str, "Transmuter"], Association[TD]):
         return super().__getitem__(key)
 
     @ensure_loaded
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str]:
         return super().__iter__()
 
     @ensure_loaded
