@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.12](https://github.com/kalynnka/arcanus/compare/v0.1.11...v0.1.12) (2026-12-21)
+
+
+### Bug Fixes
+
+* preserve item and key types when iterating relation collections ([#88](https://github.com/kalynnka/arcanus/issues/88)) ([8aa033b](https://github.com/kalynnka/arcanus/commit/8aa033b28b9da4da5e5c8e86f06c47832d132274))
+
 ## [0.1.11](https://github.com/kalynnka/arcanus/compare/v0.1.10...v0.1.11) (2026-12-18)
 
 
